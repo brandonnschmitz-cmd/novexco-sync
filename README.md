@@ -7,4 +7,5 @@ proposed changes and writes nothing until approved.
 - What works and what doesn't yet: see [STATUS.md](STATUS.md).
 - Settings names: see [.env.example](.env.example). Real values live only in the
   hosting provider's secret settings, never in this repository.
+- Shopify setup steps: see [SETUP.md](SETUP.md).
 - Run the tests: `npm install` then `npm test` (Node 20+).

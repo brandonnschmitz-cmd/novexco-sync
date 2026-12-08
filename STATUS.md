@@ -1,27 +1,37 @@
-# Novexco → Shopify sync: status
+# Novexco → Shopify connector: status
 
-Labels: **Tested (sample data)** = passes automated tests using Novexco's published
-sample XML and made-up XML that follows the documented fields. Nothing here has
-run against Novexco's real system or touched Shopify.
+**Tested (sample data)**: passes automated tests against Novexco's published sample XML,
+made-up data that follows the docs, and a simulated Shopify. **Nothing has run against
+the real Novexco system or your real store yet.**
 
 | Part | File | Status |
 |---|---|---|
-| Inventory request builder (SOAP `Z_SD_INVENTORY_RFC`) | `src/novexco/request.js` | Tested (sample data) |
-| Inventory response reader | `src/novexco/response.js` | Tested (sample data) |
-| Stock rules (Calgary only, hold-on-doubt) | `src/stock/rules.js` | Tested (sample data); defaults await owner approval |
-| Rate limiter (35/min, Novexco max 40) | `src/ratelimit.js` | Tested |
-| Novexco client (https only, retries, pages, batches) | `src/novexco/client.js` | Tested with a fake network only |
-| SKU ↔ Shopify mapping, database, change log | — | Not started |
-| Pricing engine | — | Not started |
-| Shopify GraphQL writes | — | Not started (Shopify docs must be verified first) |
-| Management screen, schedules, pause | — | Not started |
+| Novexco request builder | `src/novexco/request.js` | Tested (sample data) |
+| Novexco response reader | `src/novexco/response.js` | Tested (sample data) |
+| Novexco client (https only, 35/min, retries, pages, batches) | `src/novexco/client.js` | Tested (simulated network) |
+| Stock rules (Calgary only, hold-on-doubt, buffer) | `src/stock/rules.js` | Tested; defaults await owner approval |
+| Shopify sign-in (Dev Dashboard app, client credentials, API 2026-10) | `src/shopify/graphql.js` | Tested (simulated Shopify) |
+| Shopify rate-limit handling and retries | `src/shopify/graphql.js` | Tested (simulated Shopify) |
+| Find tagged products + current stock at "Novexco (supplier)" | `src/shopify/inventory.js` | Tested (simulated Shopify) |
+| SKU matching: duplicates, no SKU, untracked, not stocked → flagged | `src/sync/plan.js` | Tested |
+| Preview (dry run) | `src/sync/plan.js`, `src/cli.js` | Tested; CLI not run against real systems |
+| Apply approved preview (compare-and-swap, idempotency key, batches) | `src/sync/apply.js` | Tested (simulated Shopify) |
+| Change log (old/new values) | `src/audit.js` | Tested |
+| Settings (dry run ON by default, pause, tag, location) | `src/settings.js` | Works; no screen yet |
+| Management screen, schedules, hosting | — | **Not started** |
+| Cost sync, pricing rules, product import | — | **Blocked**: needs Novexco pricing/product data |
 
-## Assumptions still to confirm with Novexco
-- `https://` works (docs show `http://`; the client refuses http).
-- Production address (docs show `/qa/`).
-- Whether a `SOAPAction` header is required (not in the docs; none sent).
-- `LANGUAGE` is not in the sample request, so it is not sent.
-- Max `TAKE` and max product codes per request (50 used for both).
-- `TOTAL`/`MESSAGE` appear in the field list but not the sample response; both handled.
-- Empty `QUANTITY`: held, not zeroed, until Novexco confirms meaning.
-- `PRODUCT_STATUS` code meanings; `WEIGHT` unit.
+## Safety rules in the code
+- Dry run is on by default; apply also needs a named approver and a preview under 2 hours old.
+- A Novexco failure stops the run; nothing is zeroed.
+- Blank, missing, or odd quantities are held and flagged.
+- Shopify stock is only overwritten if it still equals what the preview saw (compare-and-swap).
+- Never deletes, unpublishes, or creates products. Never touches prices, titles, descriptions or images.
+- Shopify permissions: read_products, read_locations, read_inventory, write_inventory.
+
+## Still to confirm with Novexco
+- https address and production address (docs show http and /qa/).
+- Whether a SOAPAction header is required.
+- Max TAKE / codes per request (50 used).
+- Meaning of empty QUANTITY and of PRODUCT_STATUS codes; WEIGHT unit.
+- Banner code vs SAP material number as the product code.
