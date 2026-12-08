@@ -1,0 +1,24 @@
+<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/" xmlns:urn="urn:sap-com:document:sap:rfc:functions">
+  <soap-env:Body>
+    <urn:Z_SD_INVENTORY_RFCResponse>
+      <RESPONSE>
+        <item>
+          <PRODUCT_CODE>MAT123</PRODUCT_CODE>
+          <PRODUCT_STATUS></PRODUCT_STATUS>
+          <PRODUCT_STATUS_PLANT></PRODUCT_STATUS_PLANT>
+          <DROP></DROP>
+          <WEIGHT>0.500</WEIGHT>
+          <PRODUCT_MANAGER>PM-001</PRODUCT_MANAGER>
+          <WAREHOUSE>
+            <item>
+              <CODE>WH001</CODE>
+              <NAME>Main Warehouse</NAME>
+              <QUANTITY>100</QUANTITY>
+              <RECEIVINGDATE></RECEIVINGDATE>
+            </item>
+          </WAREHOUSE>
+        </item>
+      </RESPONSE>
+    </urn:Z_SD_INVENTORY_RFCResponse>
+  </soap-env:Body>
+</soap-env:Envelope>

@@ -1,0 +1,14 @@
+{
+  "name": "novexco-sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Novexco to Shopify catalog, cost and inventory sync (dry-run by default)",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "fast-xml-parser": "^4.5.7"
+  }
+}
