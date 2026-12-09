@@ -18,19 +18,22 @@ export const DEFAULT_PRICING_SETTINGS = Object.freeze({
   overrides: {},            // sku -> { type: 'fixed', price: '12.99', belowMinimumOk: bool } | { type: 'keep' }
   // Different rules for products carrying a Shopify tag. First match wins; a per-product
   // override still beats these. rule: 'markup' | 'margin' | 'keep' (don't change the price).
-  // Ink & toner: margin not decided yet, so their prices are left alone (cost still updates).
-  groups: [{ tag: 'ink-toner', rule: 'keep', percent: null, minMarginPercent: null }],
+  // newRule/newPercent: used only for NEW products (no price yet), e.g. from the import.
+  // Ink & toner (owner, 2026-12-09): existing prices are left alone (matched to Staples; cost
+  // still updates); new ones start at a 15% markup (about 13% margin) until a margin is chosen.
+  groups: [{ tag: 'ink-toner', rule: 'keep', percent: null, minMarginPercent: 13, newRule: 'markup', newPercent: 15 }],
 });
 
 export const MAX_GROUPS = 6;
 
 /** The pricing rule for a product: its tag group if any, otherwise the main rule. */
-export function ruleFor(tags, settings) {
+export function ruleFor(tags, settings, { isNew = false } = {}) {
   const have = new Set((tags || []).map((t) => String(t).trim().toLowerCase()));
   const g = (settings.groups || []).find((x) => x.tag && have.has(x.tag.trim().toLowerCase()));
   if (!g) return { method: settings.method, percent: settings.percent, minMarginPercent: settings.minMarginPercent, group: null };
+  const useNew = isNew && g.newRule && g.newRule !== 'same';
   return {
-    method: g.rule, percent: g.percent, group: g.tag,
+    method: useNew ? g.newRule : g.rule, percent: useNew ? g.newPercent : g.percent, group: g.tag,
     minMarginPercent: g.minMarginPercent ?? settings.minMarginPercent,
   };
 }
@@ -128,7 +131,7 @@ export const marginPercent = (price, cost) => (price > 0 ? ((price - cost) / pri
 export function decidePrice({ costCents, currentPriceCents, sku, settings, tags = [] }) {
   const flags = [];
   const o = settings.overrides?.[sku];
-  const rule = ruleFor(tags, settings);
+  const rule = ruleFor(tags, settings, { isNew: currentPriceCents === null || currentPriceCents === undefined });
   if (rule.group && !o) flags.push(`rule-group:${rule.group}`);
   const min = Number(rule.minMarginPercent) || 0;
   const currentMargin = currentPriceCents === null ? null : marginPercent(currentPriceCents, costCents);

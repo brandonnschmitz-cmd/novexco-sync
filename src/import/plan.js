@@ -3,6 +3,7 @@
 // Writes nothing.
 
 import { decideStock } from '../stock/rules.js';
+import { decideCost, decidePrice, fromCents, toCents } from '../pricing/rules.js';
 
 export const SUPPLIER_FIELDS = [
   { key: 'title', label: 'Title' },
@@ -34,13 +35,17 @@ export function fieldDiffs(row, current, supplierFields) {
  * @param {Map} p.existing           SKU -> variants (findVariantsBySku)
  * @param {object|null} p.novexco    NovexcoClient.inventory() result, or null if not checked
  * @param {string|null} p.novexcoError
+ * @param {object|null} p.prices    NovexcoClient.prices() result for new codes, or null
+ * @param {string|null} p.pricesError
+ * @param {string} [p.shopCurrency]
  * @param {object} p.settings        full connector settings
  */
-export function buildImportPlan({ id, fileName, rows, existing, novexco, novexcoError, settings, now = new Date() }) {
+export function buildImportPlan({ id, fileName, rows, existing, novexco, novexcoError, prices = null, pricesError = null, shopCurrency = 'CAD', settings, now = new Date() }) {
   const plan = {
     id, kind: 'import', fileName, createdAt: now.toISOString(), dryRun: settings.dryRun,
     supplierFields: settings.supplierFields, create: [], update: [], skipped: [], errors: [],
     novexcoChecked: Boolean(novexco), novexcoError: novexcoError || null,
+    pricesChecked: Boolean(prices), pricesError: pricesError || null,
   };
 
   const counts = new Map();
@@ -74,8 +79,11 @@ export function buildImportPlan({ id, fileName, rows, existing, novexco, novexco
       continue;
     }
 
-    // New product.
-    const item = { line: r.line, code: r.code, data: r.data, warnings: [...r.warnings], initialQuantity: 0, stockNote: '' };
+    // New product. Price: yours if typed, else worked out from Novexco's cost with your rule.
+    const priced = priceNewRow(r, { prices, pricesError, shopCurrency, settings });
+    if (priced.error) { plan.errors.push({ line: r.line, code: r.code, title: r.data.title, errors: [priced.error] }); continue; }
+    const data = { ...r.data, price: priced.price, cost: priced.cost };
+    const item = { line: r.line, code: r.code, data, priceNote: priced.note, warnings: [...r.warnings, ...priced.warnings], initialQuantity: 0, stockNote: '' };
     if (!novexco) {
       item.stockNote = 'Novexco not checked; starts at 0 (draft) until the stock sync runs';
     } else if (novexco.products.has(r.code)) {
@@ -92,4 +100,40 @@ export function buildImportPlan({ id, fileName, rows, existing, novexco, novexco
     plan.create.push(item);
   }
   return plan;
+}
+
+const pct = (n) => `${Math.round(n * 10) / 10}%`;
+
+/** Price and cost for a new row. Never guesses: no usable Novexco cost and no typed price = error. */
+export function priceNewRow(r, { prices, pricesError, shopCurrency, settings }) {
+  const warnings = [];
+  const typedPrice = r.data.price ? toCents(r.data.price) : null;
+  let costCents = r.data.cost ? toCents(r.data.cost) : null;
+  let costNote = '';
+  const rows = prices?.products?.get(r.code);
+  const c = rows ? decideCost(rows, settings.pricing, { shopCurrency }) : null;
+  if (costCents === null && c?.action === 'set') { costCents = c.costCents; costNote = 'cost from Novexco'; }
+  if (c?.action === 'set' && c.flags.some((f) => f.startsWith('priced-per:'))) warnings.push(`Novexco prices this per ${c.unit}; check it is sold by the same unit`);
+
+  if (typedPrice) {
+    if (costNote && typedPrice <= costCents) warnings.push('Price is at or below Novexco cost');
+    return { price: r.data.price, cost: costCents === null ? null : fromCents(costCents), note: ['your price', costNote].filter(Boolean).join('; '), warnings };
+  }
+  if (costCents === null) {
+    const why = pricesError ? `Novexco prices could not be checked (${pricesError})`
+      : prices?.errors?.get(r.code) ? `Novexco: ${prices.errors.get(r.code)}`
+      : c && c.action === 'hold' ? `Novexco price can't be used (${c.flags.join(', ')})`
+      : 'Novexco returned no price for this code';
+    return { error: `No price: ${why}. Type a price in the price column, or fix the code.` };
+  }
+  const tags = [...new Set([settings.selectionTag, 'novexco-import', ...r.data.tags])];
+  const p = decidePrice({ costCents, currentPriceCents: null, sku: r.code, settings: settings.pricing, tags });
+  if (p.action !== 'set') {
+    return { error: `No price: your pricing rule can't price this (${p.flags.join(', ')}${p.priceCents ? `; it would be $${fromCents(p.priceCents)}` : ''}). Type a price, or change the rule.` };
+  }
+  const group = p.flags.find((f) => f.startsWith('rule-group:'));
+  return {
+    price: fromCents(p.priceCents), cost: fromCents(costCents), warnings,
+    note: `from Novexco cost $${fromCents(costCents)}, margin ${pct(p.marginPct)}${group ? ` (rule for “${group.split(':')[1]}”)` : ''}${p.flags.includes('manual-price') ? ' (your fixed price)' : ''}`,
+  };
 }

@@ -7,7 +7,7 @@ import { parse } from 'csv-parse/sync';
 export const COLUMNS = [
   { key: 'novexco_code', label: 'Novexco code', required: true, help: 'Becomes the SKU. Must match the code Novexco uses.' },
   { key: 'title', label: 'Title', required: true, help: 'Product name customers see.' },
-  { key: 'price', label: 'Price', required: true, help: 'Your selling price, e.g. 24.99. Never 0.' },
+  { key: 'price', label: 'Price', help: 'Leave blank to price it from Novexco’s cost with your pricing rule (Settings → Pricing). Or type your own, e.g. 24.99. Never 0.' },
   { key: 'cost', label: 'Cost', help: 'Your Novexco cost, e.g. 12.40. Stored as Shopify “Cost per item”.' },
   { key: 'description', label: 'Description', help: 'Plain text. Blank lines start new paragraphs.' },
   { key: 'barcode', label: 'Barcode', help: 'UPC/EAN, digits only.' },
@@ -24,7 +24,7 @@ const UNITS = { kg: 'KILOGRAMS', g: 'GRAMS', lb: 'POUNDS', lbs: 'POUNDS', oz: 'O
 
 export function templateCsv() {
   const header = COLUMNS.map((c) => c.key).join(',');
-  const example = ['EXAMPLE-123', 'Example copy paper 8.5x11 (delete this row)', '24.99', '12.40',
+  const example = ['EXAMPLE-123', 'Example copy paper 8.5x11 (delete this row)', '', '',
     'Bright white multipurpose paper.\n\n5000 sheets per case.', '061234567890', '22.5', 'kg', 'ExampleBrand', 'Paper', 'paper,copy', 'https://example.com/image.jpg']
     .map((v) => `"${v.replace(/"/g, '""')}"`).join(',');
   return '﻿' + header + '\n' + example + '\n';
@@ -77,10 +77,9 @@ function checkRow(r, line) {
 
   const price = money(r.price);
   if (price.error) errors.push(`Price: ${price.error}`);
-  else if (!price.value || Number(price.value) <= 0) errors.push('Price is missing or 0 (a price is never set to 0)');
+  else if (price.value && Number(price.value) <= 0) errors.push('Price is 0 (a price is never set to 0; leave it blank to use your pricing rule)');
   const cost = money(r.cost);
   if (cost.error) errors.push(`Cost: ${cost.error}`);
-  if (!cost.value) warnings.push('No cost given');
   if (price.value && cost.value && Number(price.value) <= Number(cost.value)) warnings.push('Price is at or below cost');
 
   const barcode = String(r.barcode ?? '').trim();

@@ -70,7 +70,10 @@ pricing page when you sign up; prices weren't checked from the build session).
 ## 6. Adding products
 
 Management screen → **Add products**: download the template, fill one row per product, save as CSV,
-upload, check the preview, approve. New products are created as **drafts** with SKU, tracking, tag and
+upload, check the preview, approve. **Leave the price column blank** and the price is worked out from
+Novexco's cost with your pricing rule (40% margin; 15% markup for rows tagged `ink-toner`). The cost
+column can be blank too: Novexco's cost is used. A product Novexco can't price is listed as an error,
+never given a guessed price. New products are created as **drafts** with SKU, tracking, tag and
 location set. Products already in Shopify are left alone unless you tick fields under
 Settings → **Supplier-controlled fields**. When the e-content feed details arrive it will feed the same import.
 
@@ -82,8 +85,9 @@ Settings → **Pricing**. It starts as **Nothing**, so no price or cost is touch
   (markup or margin %), rounding (e.g. up to .99) and a minimum margin. Prices are only changed once you set a percent.
 - Your rule is already filled in: **40% profit margin, rounded up to .99, never below 40%**
   (so prices land at 40% or a little above, e.g. cost $10.00 → $16.99). Novexco paper uses this rule too.
-- **Ink and toner**: tag those products `ink-toner` in Shopify. Their selling prices are left alone
-  (cost still updates) until you choose their margin under “Different rules for some products”.
+- **Ink and toner**: tag those products `ink-toner` in Shopify. Existing ink/toner prices are left alone
+  (you match Staples; cost still updates). **New** ink/toner added through Add products starts at a
+  **15% markup** (about 13% margin). Change either under “Different rules for some products”.
 - **Paper from your other supplier** (Polar Plus, $75.99): don't give it the `supplier-novexco` tag;
   the connector then never touches it.
 - Alberta's eco-fee is added to cost by default (Novexco charges it per province).

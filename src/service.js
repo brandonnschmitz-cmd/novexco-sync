@@ -156,12 +156,14 @@ export class ConnectorService {
         const codes = [...new Set(sheet.rows.filter((r) => r.code && !r.errors.length).map((r) => r.code))];
         const existing = codes.length ? await findVariantsBySku(shopify, codes) : new Map();
         const newCodes = codes.filter((c) => !(existing.get(c) || []).length);
-        let novexco = null, novexcoError = null;
+        let novexco = null, novexcoError = null, prices = null, pricesError = null, currency = 'CAD';
         if (newCodes.length) {
           try { novexco = await this.novexco().inventory(newCodes, { warehouses: settings.stock.warehouses }); }
           catch (e) { novexcoError = e.message; }
+          try { currency = await shopCurrency(shopify); prices = await this.novexco().prices(newCodes); }
+          catch (e) { pricesError = e.message; }
         }
-        const plan = buildImportPlan({ id, fileName, rows: sheet.rows, existing, novexco, novexcoError, settings });
+        const plan = buildImportPlan({ id, fileName, rows: sheet.rows, existing, novexco, novexcoError, prices, pricesError, shopCurrency: currency, settings });
         plan.unknownColumns = sheet.unknownColumns || [];
         await mkdir(join(this.dir, 'imports'), { recursive: true });
         await writeFile(join(this.dir, 'imports', `${id}.json`), JSON.stringify(plan, null, 2));

@@ -305,7 +305,15 @@ export function parseSettingsForm(f, old, state) {
         minM = Number(minRaw);
         if (!(minM >= 0 && minM <= 90)) return { error: `Minimum margin for “${tag}” must be from 0 to 90%.` };
       }
-      groups.push({ tag, rule, percent, minMarginPercent: minM });
+      let newRule = null, newPercent = null;
+      const nr = f.get(`groupNewRule${i}`);
+      if (['markup', 'margin'].includes(nr)) {
+        newPercent = Number(f.get(`groupNewPercent${i}`));
+        const nmax = nr === 'margin' ? 90 : 500;
+        if (!(newPercent > 0 && newPercent <= nmax)) return { error: `Enter the new-product ${nr} % for “${tag}” (above 0, at most ${nmax}).` };
+        newRule = nr;
+      }
+      groups.push({ tag, rule, percent, minMarginPercent: minM, newRule, newPercent });
     }
     s.pricing.groups = groups;
   }

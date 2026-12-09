@@ -155,7 +155,10 @@ test('settings form: tag groups', () => {
   const base = { dryRun: 'yes', warehouses: '2913', buffer: '0', selectionTag: 't', locationName: 'l', minMarginPercent: '40', maxChangePercent: '25', pricingMode: 'cost-and-price', pricingMethod: 'margin', pricingPercent: '40', pricingRounding: 'end-99' };
   const f = (o) => parseSettingsForm(new URLSearchParams({ ...base, ...o }), structuredClone(DEFAULT_SETTINGS), {});
   const r = f({ groupTag0: 'ink-toner', groupRule0: 'margin', groupPercent0: '25', groupMin0: '20', groupTag1: '', groupRule1: 'margin', groupTag2: 'paper', groupRule2: 'keep' });
-  assert.deepEqual(r.settings.pricing.groups, [{ tag: 'ink-toner', rule: 'margin', percent: 25, minMarginPercent: 20 }, { tag: 'paper', rule: 'keep', percent: null, minMarginPercent: null }]);
+  assert.deepEqual(r.settings.pricing.groups, [{ tag: 'ink-toner', rule: 'margin', percent: 25, minMarginPercent: 20, newRule: null, newPercent: null }, { tag: 'paper', rule: 'keep', percent: null, minMarginPercent: null, newRule: null, newPercent: null }]);
+  const n = f({ groupTag0: 'ink-toner', groupRule0: 'keep', groupMin0: '13', groupNewRule0: 'markup', groupNewPercent0: '15' });
+  assert.deepEqual(n.settings.pricing.groups, [{ tag: 'ink-toner', rule: 'keep', percent: null, minMarginPercent: 13, newRule: 'markup', newPercent: 15 }]);
+  assert.match(f({ groupTag0: 'x', groupRule0: 'keep', groupNewRule0: 'markup', groupNewPercent0: '' }).error, /new-product markup/);
   assert.match(f({ groupTag0: 'ink-toner', groupRule0: 'margin', groupPercent0: '' }).error, /Enter a margin %/);
   assert.match(f({ groupTag0: 'a', groupRule0: 'keep', groupTag1: 'A', groupRule1: 'keep' }).error, /twice/);
   assert.deepEqual(f({}).settings.pricing.groups, []);
@@ -314,4 +317,41 @@ test('screens show price changes, held reasons, settings and overrides', async (
   assert.match(settingsPage({ settings, state: {}, csrf: 'x' }), /name="pricingPercent"[^>]*value="40"/);
   assert.match(productsPage({ plan, settings, csrf: 'x' }), /Use my rule/);
   assert.ok(toCents('12.5') === 1250 && toCents('-1') === null && toCents('') === null);
+});
+
+test('owner ink & toner rule: existing prices kept, NEW ones start at 15% markup', () => {
+  const d = { ...DEFAULT_PRICING_SETTINGS, mode: 'cost-and-price' };
+  const existing = decidePrice({ costCents: 1000, currentPriceCents: 1200, sku: 'T', settings: d, tags: ['ink-toner'] });
+  assert.equal(existing.action, 'keep');
+  assert.ok(!existing.flags.includes('current-price-below-minimum-margin')); // 16.7% margin is above ink's 13% floor
+  const fresh = decidePrice({ costCents: 1000, currentPriceCents: null, sku: 'T', settings: d, tags: ['ink-toner'] });
+  assert.equal(fresh.priceCents, 1199); // 10.00 * 1.15 = 11.50 -> 11.99
+  assert.equal(decidePrice({ costCents: 1000, currentPriceCents: null, sku: 'P', settings: d, tags: ['paper'] }).priceCents, 1699);
+});
+
+test('import: blank price is worked out from Novexco cost; typed price kept; never guessed', async () => {
+  const { readSheet } = await import('../src/import/sheet.js');
+  const { buildImportPlan } = await import('../src/import/plan.js');
+  const csv = 'novexco_code,title,price,cost,tags\n133,Copy paper,,,\nT1,Toner,,,ink-toner\nM1,Mine,24.99,,\nX1,Unknown,,,\nZ1,Zero,,,\n';
+  const sheet = readSheet(csv);
+  const settings = { ...structuredClone(DEFAULT_SETTINGS) };
+  const prices = {
+    products: new Map([['133', [row({ material: '133', netPriceRaw: '30.09' })]], ['T1', [row({ material: 'T1', netPriceRaw: '50.00' })]], ['M1', [row({ material: 'M1', netPriceRaw: '10.00' })]], ['Z1', [row({ material: 'Z1', netPriceRaw: '0.0' })]]]),
+    errors: new Map([['X1', 'The requested product could not be found in our database.']]), missing: [], warnings: [],
+  };
+  const plan = buildImportPlan({ id: 'imp-t', fileName: 'f.csv', rows: sheet.rows, existing: new Map(), novexco: null, prices, settings });
+  const by = Object.fromEntries(plan.create.map((c) => [c.code, c]));
+  assert.equal(by['133'].data.price, '50.99'); // 30.09 / 0.6 = 50.15 -> 50.99
+  assert.equal(by['133'].data.cost, '30.09');
+  assert.match(by['133'].priceNote, /margin 41%/);
+  assert.equal(by.T1.data.price, '57.99'); // 50 * 1.15 = 57.50 -> 57.99
+  assert.match(by.T1.priceNote, /ink-toner/);
+  assert.equal(by.M1.data.price, '24.99');
+  assert.equal(by.M1.data.cost, '10.00');
+  const errs = Object.fromEntries(plan.errors.map((e) => [e.code, e.errors.join()]));
+  assert.match(errs.X1, /could not be found/);
+  assert.match(errs.Z1, /net-price-zero/);
+  const down = buildImportPlan({ id: 'imp-u', fileName: 'f.csv', rows: sheet.rows, existing: new Map(), novexco: null, pricesError: 'Novexco down', settings });
+  assert.equal(down.create.map((c) => c.code).join(), 'M1');
+  assert.ok(down.errors.every((e) => /Novexco down/.test(e.errors.join())));
 });

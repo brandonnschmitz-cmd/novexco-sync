@@ -40,7 +40,7 @@ test('row checks: money, zero price, barcode, weight, https images, warnings', (
   assert.equal(a.data.images.length, 2);
   assert.deepEqual(a.data.tags, ['a', 'b']);
   assert.equal(a.data.descriptionHtml, '<p>Line one</p><p>Line two</p>');
-  assert.match(b.errors.join(), /Price is missing or 0/);
+  assert.match(b.errors.join(), /Price is 0/);
   assert.equal(c.data.price, '1000.00');
   assert.ok(c.errors.some((e) => /Cost/.test(e)));
   assert.ok(c.errors.some((e) => /Barcode/.test(e)));

@@ -262,14 +262,16 @@ ${opt('cost-and-price', 'Cost per item and selling price', p.mode)}</select></la
 <h3>Different rules for some products</h3>
 <p><small>Products with one of these Shopify tags use the rule on that line instead of the main rule above.
 “Don’t change price” still updates Cost per item. Per-product fixed prices (Products page) beat everything here.
-Leave the minimum blank to use the main minimum. To remove a line, clear its tag.</small></p>
-<table><tr><th>Shopify tag</th><th>Rule</th><th>%</th><th>Minimum margin %</th></tr>
+Leave the minimum blank to use the main minimum. “New products” sets the starting price for products added through Add products (for example, a starting markup while existing prices are left alone). To remove a line, clear its tag.</small></p>
+<table><tr><th>Shopify tag</th><th>Rule</th><th>%</th><th>Minimum margin %</th><th>New products</th><th>%</th></tr>
 ${Array.from({ length: MAX_GROUPS }, (_, i) => {
     const g = (p.groups || [])[i] || {};
     return `<tr><td><input name="groupTag${i}" maxlength="60" value="${esc(g.tag || '')}" aria-label="Tag ${i + 1}"></td>
 <td><select name="groupRule${i}" aria-label="Rule ${i + 1}">${opt('keep', 'Don’t change price', g.rule || 'keep')}${opt('margin', 'Margin %', g.rule)}${opt('markup', 'Markup %', g.rule)}</select></td>
 <td><input type="number" name="groupPercent${i}" min="0" max="500" step="0.1" value="${esc(g.percent ?? '')}" aria-label="Percent ${i + 1}"></td>
-<td><input type="number" name="groupMin${i}" min="0" max="90" step="0.1" value="${esc(g.minMarginPercent ?? '')}" aria-label="Minimum ${i + 1}"></td></tr>`;
+<td><input type="number" name="groupMin${i}" min="0" max="90" step="0.1" value="${esc(g.minMarginPercent ?? '')}" aria-label="Minimum ${i + 1}"></td>
+<td><select name="groupNewRule${i}" aria-label="New products rule ${i + 1}">${opt('same', 'Same rule', g.newRule || 'same')}${opt('margin', 'Margin %', g.newRule)}${opt('markup', 'Markup %', g.newRule)}</select></td>
+<td><input type="number" name="groupNewPercent${i}" min="0" max="500" step="0.1" value="${esc(g.newPercent ?? '')}" aria-label="New products percent ${i + 1}"></td></tr>`;
   }).join('')}</table>
 <p><small>Per-product fixed prices: Products page.</small></p>
 </fieldset>`;
@@ -373,7 +375,7 @@ ${plan.errors.length ? `<h2>Rows to fix (${plan.errors.length})</h2><table><tr><
 ${plan.errors.map((e) => `<tr class="bad"><td>${e.line}</td><td>${esc(e.code)}</td><td>${e.errors.map(esc).join('<br>')}</td></tr>`).join('')}</table>` : ''}
 <h2>New draft products (${plan.create.length})</h2>
 <table><tr><th>Code (SKU)</th><th>Title</th><th>Price</th><th>Cost</th><th>Images</th><th>Starting stock</th><th>Notes</th></tr>
-${plan.create.length ? plan.create.map((c) => `<tr><td>${esc(c.code)}</td><td>${esc(c.data.title)}</td><td>$${esc(c.data.price)}</td><td>${c.data.cost ? '$' + esc(c.data.cost) : '—'}</td><td>${c.data.images.length}</td><td>${c.initialQuantity}<br><small>${esc(c.stockNote)}${c.stockFlags ? ' ' + c.stockFlags.map(explain).map(esc).join('; ') : ''}</small></td><td><small>${c.warnings.map(esc).join('<br>')}</small></td></tr>`).join('') : '<tr><td colspan="7">None</td></tr>'}</table>
+${plan.create.length ? plan.create.map((c) => `<tr><td>${esc(c.code)}</td><td>${esc(c.data.title)}</td><td>$${esc(c.data.price)}${c.priceNote ? `<br><small>${esc(c.priceNote)}</small>` : ''}</td><td>${c.data.cost ? '$' + esc(c.data.cost) : '—'}</td><td>${c.data.images.length}</td><td>${c.initialQuantity}<br><small>${esc(c.stockNote)}${c.stockFlags ? ' ' + c.stockFlags.map(explain).map(esc).join('; ') : ''}</small></td><td><small>${c.warnings.map(esc).join('<br>')}</small></td></tr>`).join('') : '<tr><td colspan="7">None</td></tr>'}</table>
 ${approve}
 <h2>Updates to existing products (${plan.update.length})</h2>
 <table><tr><th>Code</th><th>Product</th><th>Field</th><th>Shopify now → from file</th></tr>
