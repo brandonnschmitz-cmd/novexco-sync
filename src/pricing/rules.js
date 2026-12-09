@@ -8,13 +8,32 @@ export const DEFAULT_PRICING_SETTINGS = Object.freeze({
   mode: 'off',              // 'off' | 'cost' (Cost per item only) | 'cost-and-price'
   usePromoPrice: false,     // Novexco promo prices are temporary; off = cost uses the regular price
   feeRegion: 'AB',          // add Novexco's regional fee for this province to cost ('' = don't)
-  method: 'markup',         // 'markup' (% on top of cost) | 'margin' (% of selling price)
-  percent: null,            // no default: prices are not changed until you set this
-  rounding: 'cents',        // 'cents' | 'end-99' | 'end-95' | 'whole'
-  minMarginPercent: 15,     // never propose a price under this margin
+  // Owner's rule (2026-12-09): 40–45% profit margin on everything except paper and ink/toner.
+  // 40% margin rounded up to .99 lands at 40% or a little above.
+  method: 'margin',         // 'markup' (% on top of cost) | 'margin' (% of selling price)
+  percent: 40,
+  rounding: 'end-99',       // 'cents' | 'end-99' | 'end-95' | 'whole'
+  minMarginPercent: 40,     // never propose a price under this margin
   maxChangePercent: 25,     // bigger changes are flagged and stop automatic updates
   overrides: {},            // sku -> { type: 'fixed', price: '12.99', belowMinimumOk: bool } | { type: 'keep' }
+  // Different rules for products carrying a Shopify tag. First match wins; a per-product
+  // override still beats these. rule: 'markup' | 'margin' | 'keep' (don't change the price).
+  // Ink & toner: margin not decided yet, so their prices are left alone (cost still updates).
+  groups: [{ tag: 'ink-toner', rule: 'keep', percent: null, minMarginPercent: null }],
 });
+
+export const MAX_GROUPS = 6;
+
+/** The pricing rule for a product: its tag group if any, otherwise the main rule. */
+export function ruleFor(tags, settings) {
+  const have = new Set((tags || []).map((t) => String(t).trim().toLowerCase()));
+  const g = (settings.groups || []).find((x) => x.tag && have.has(x.tag.trim().toLowerCase()));
+  if (!g) return { method: settings.method, percent: settings.percent, minMarginPercent: settings.minMarginPercent, group: null };
+  return {
+    method: g.rule, percent: g.percent, group: g.tag,
+    minMarginPercent: g.minMarginPercent ?? settings.minMarginPercent,
+  };
+}
 
 export const ROUNDING = ['cents', 'end-99', 'end-95', 'whole'];
 export const FEE_REGIONS = ['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'ON', 'PE', 'QC', 'SK', 'YT'];
@@ -106,13 +125,16 @@ export const marginPercent = (price, cost) => (price > 0 ? ((price - cost) / pri
  * Selling price for one product.
  * @returns {{action:'set'|'keep'|'hold', priceCents?:number, marginPct?:number, flags:string[]}}
  */
-export function decidePrice({ costCents, currentPriceCents, sku, settings }) {
+export function decidePrice({ costCents, currentPriceCents, sku, settings, tags = [] }) {
   const flags = [];
   const o = settings.overrides?.[sku];
-  const min = Number(settings.minMarginPercent) || 0;
+  const rule = ruleFor(tags, settings);
+  if (rule.group && !o) flags.push(`rule-group:${rule.group}`);
+  const min = Number(rule.minMarginPercent) || 0;
   const currentMargin = currentPriceCents === null ? null : marginPercent(currentPriceCents, costCents);
   if (currentMargin !== null && currentMargin < min) flags.push('current-price-below-minimum-margin');
 
+  if (!o && rule.method === 'keep') return { action: 'keep', priceCents: currentPriceCents, marginPct: currentMargin, flags: [...flags, 'group-keep'] };
   if (o?.type === 'keep') return { action: 'keep', priceCents: currentPriceCents, marginPct: currentMargin, flags: [...flags, 'manual-keep'] };
 
   let price;
@@ -124,9 +146,9 @@ export function decidePrice({ costCents, currentPriceCents, sku, settings }) {
       return { action: 'hold', priceCents: price, marginPct: marginPercent(price, costCents), flags: [...flags, 'manual-price-below-minimum-margin'] };
     }
   } else {
-    const p = Number(settings.percent);
-    if (settings.percent === null || settings.percent === '' || !Number.isFinite(p) || p <= 0) return { action: 'hold', flags: [...flags, 'no-pricing-rule'] };
-    if (settings.method === 'margin') {
+    const p = Number(rule.percent);
+    if (rule.percent === null || rule.percent === '' || !Number.isFinite(p) || p <= 0) return { action: 'hold', flags: [...flags, 'no-pricing-rule'] };
+    if (rule.method === 'margin') {
       if (p >= 95) return { action: 'hold', flags: [...flags, 'no-pricing-rule'] };
       price = roundUp(costCents / (1 - p / 100), settings.rounding);
     } else {

@@ -11,7 +11,7 @@ import { startScheduler, nextRunAt, ALLOWED_INTERVALS } from '../scheduler.js';
 import { WAREHOUSES } from '../stock/warehouses.js';
 import { templateCsv } from '../import/sheet.js';
 import { SUPPLIER_FIELDS } from '../import/plan.js';
-import { ROUNDING, FEE_REGIONS, toCents } from '../pricing/rules.js';
+import { ROUNDING, FEE_REGIONS, MAX_GROUPS, toCents } from '../pricing/rules.js';
 import { Auth } from './auth.js';
 import * as V from './views.js';
 
@@ -287,6 +287,27 @@ export function parseSettingsForm(f, old, state) {
     const fr = f.get('feeRegion') || '';
     s.pricing.feeRegion = FEE_REGIONS.includes(fr) ? fr : '';
     s.pricing.usePromoPrice = on('usePromoPrice');
+    const groups = [];
+    for (let i = 0; i < MAX_GROUPS; i++) {
+      const tag = (f.get(`groupTag${i}`) || '').trim().slice(0, 60);
+      if (!tag) continue;
+      const rule = ['markup', 'margin', 'keep'].includes(f.get(`groupRule${i}`)) ? f.get(`groupRule${i}`) : 'keep';
+      let percent = null;
+      if (rule !== 'keep') {
+        percent = Number(f.get(`groupPercent${i}`));
+        const max = rule === 'margin' ? 90 : 500;
+        if (!(percent > 0 && percent <= max)) return { error: `Enter a ${rule} % for products tagged “${tag}” (above 0, at most ${max}).` };
+      }
+      if (groups.some((g) => g.tag.toLowerCase() === tag.toLowerCase())) return { error: `The tag “${tag}” is listed twice.` };
+      let minM = null;
+      const minRaw = (f.get(`groupMin${i}`) || '').trim();
+      if (minRaw !== '') {
+        minM = Number(minRaw);
+        if (!(minM >= 0 && minM <= 90)) return { error: `Minimum margin for “${tag}” must be from 0 to 90%.` };
+      }
+      groups.push({ tag, rule, percent, minMarginPercent: minM });
+    }
+    s.pricing.groups = groups;
   }
 
   const wantAuto = on('autoApply');

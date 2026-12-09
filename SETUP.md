@@ -80,6 +80,12 @@ Settings → **Pricing**. It starts as **Nothing**, so no price or cost is touch
 - **Cost per item only**: Novexco's price to you goes into Shopify's “Cost per item” (customers never see it).
 - **Cost per item and selling price**: also sets your selling price from cost with your rule
   (markup or margin %), rounding (e.g. up to .99) and a minimum margin. Prices are only changed once you set a percent.
+- Your rule is already filled in: **40% profit margin, rounded up to .99, never below 40%**
+  (so prices land at 40% or a little above, e.g. cost $10.00 → $16.99). Novexco paper uses this rule too.
+- **Ink and toner**: tag those products `ink-toner` in Shopify. Their selling prices are left alone
+  (cost still updates) until you choose their margin under “Different rules for some products”.
+- **Paper from your other supplier** (Polar Plus, $75.99): don't give it the `supplier-novexco` tag;
+  the connector then never touches it.
 - Alberta's eco-fee is added to cost by default (Novexco charges it per province).
 - Products page: give any product a **fixed price**, or **don't change price**.
 - Every price and cost change appears in the preview as old → new and waits for your approval.

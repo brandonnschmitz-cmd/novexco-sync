@@ -28,7 +28,7 @@ export async function loadSettings(dir = dataDir()) {
     return {
       ...structuredClone(DEFAULT_SETTINGS), ...saved,
       stock: { ...DEFAULT_SETTINGS.stock, ...(saved.stock || {}) },
-      pricing: { ...structuredClone(DEFAULT_SETTINGS.pricing), ...(saved.pricing || {}) },
+      pricing: { ...structuredClone(DEFAULT_SETTINGS.pricing), ...(saved.pricing || {}) }, // saved groups replace the default list
       schedule: { ...DEFAULT_SETTINGS.schedule, ...(saved.schedule || {}) },
       autoApply: { ...DEFAULT_SETTINGS.autoApply, ...(saved.autoApply || {}) },
     };

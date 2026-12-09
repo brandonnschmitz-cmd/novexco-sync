@@ -27,6 +27,7 @@
 | Novexco GetPrice request/reader (prices, tiers, promo/contract, regional fees, errors) | `src/novexco/price.js` | **Tested against live QA** (2026-12-09, 250 real codes) |
 | Cost rules (regular/contract/promo, Alberta eco-fee, hold-on-doubt) | `src/pricing/rules.js` | Tested; live QA prices run through it |
 | Selling-price rules (markup or margin, round up, minimum margin, max-change flag, per-product fixed/keep) | `src/pricing/rules.js` | Tested; defaults await owner choice (off until set) |
+| Owner's pricing: 40% margin (min 40%), round up to .99; tag groups (ink & toner `ink-toner` = price untouched until a margin is chosen) | `src/pricing/rules.js` | Tested |
 | Price preview + approve, writes price and Cost per item, skips anything edited in Shopify since the preview | `src/sync/prices.js`, `src/shopify/prices.js` | Tested (simulated Shopify, screenshots checked) |
 
 ## Safety rules in the code

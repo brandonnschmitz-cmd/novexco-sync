@@ -23,7 +23,7 @@ query($q: String!, $after: String, $loc: ID!) {
     pageInfo { hasNextPage endCursor }
     nodes {
       id sku title price
-      product { id title status }
+      product { id title status tags }
       inventoryItem {
         id tracked unitCost { amount }
         inventoryLevel(locationId: $loc) { id quantities(names: ["available"]) { name quantity } }
@@ -50,6 +50,7 @@ export async function loadSelectedVariants(shopify, { tag, locationId }) {
         title: `${v.product.title}${v.title && v.title !== 'Default Title' ? ' – ' + v.title : ''}`,
         productId: v.product.id,
         productStatus: v.product.status,
+        tags: v.product.tags || [],
         inventoryItemId: v.inventoryItem?.id ?? null,
         tracked: Boolean(v.inventoryItem?.tracked),
         stockedAtLocation: Boolean(level),

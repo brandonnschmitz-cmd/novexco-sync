@@ -42,7 +42,7 @@ export async function buildPricePlan({ variants, fetchPrices, settings, shopCurr
     };
 
     if (settings.mode === 'cost-and-price') {
-      const p = decidePrice({ costCents: c.costCents, currentPriceCents: oldPrice, sku, settings });
+      const p = decidePrice({ costCents: c.costCents, currentPriceCents: oldPrice, sku, settings, tags: v.tags });
       item.flags.push(...p.flags);
       if (p.action === 'hold') {
         plan.held.push({ ...base, reasons: p.flags.filter((f) => HOLD_FLAGS.has(f)), detail: { ...c.detail, costCents: c.costCents, proposed: p.priceCents ? fromCents(p.priceCents) : null, marginPct: round1(p.marginPct) } });

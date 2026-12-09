@@ -17,7 +17,7 @@ import { previewPage, settingsPage, productsPage } from '../src/web/views.js';
 import { DEFAULT_SETTINGS } from '../src/settings.js';
 
 const fx = (n) => readFile(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
-const S = (over = {}) => ({ ...DEFAULT_PRICING_SETTINGS, overrides: {}, mode: 'cost-and-price', percent: 40, ...over });
+const S = (over = {}) => ({ ...DEFAULT_PRICING_SETTINGS, overrides: {}, groups: [], mode: 'cost-and-price', method: 'markup', percent: 40, rounding: 'cents', minMarginPercent: 15, ...over });
 const row = (over = {}) => ({ material: 'A', scaleLevel: 1, scaleLevelRaw: '1.0', netPrice: 10, netPriceRaw: '10.0', currency: 'CAD', unit: 'EA', promoPriceRaw: '0.0', contractPriceRaw: '0.0', fees: [], error: null, ...over });
 
 test('request follows Novexco sample order and escapes values', () => {
@@ -125,6 +125,42 @@ test('price: markup, margin, minimum margin, overrides, big change', () => {
   assert.ok(d({ currentPriceCents: 1050 }).flags.includes('current-price-below-minimum-margin'));
 });
 
+test('owner defaults: 40% margin, round to .99, minimum 40%, ink & toner left alone', () => {
+  const d = { ...DEFAULT_PRICING_SETTINGS, mode: 'cost-and-price' };
+  assert.equal(d.mode === 'cost-and-price' && DEFAULT_PRICING_SETTINGS.mode, 'off'); // still off until switched on
+  const p = decidePrice({ costCents: 1000, currentPriceCents: null, sku: 'A', settings: d });
+  assert.equal(p.priceCents, 1699); // 10.00 / 0.60 = 16.67 -> 16.99
+  assert.ok(p.marginPct >= 40 && p.marginPct <= 45);
+  const big = decidePrice({ costCents: 18689, currentPriceCents: null, sku: 'A', settings: d });
+  assert.equal(big.priceCents, 31199); // 186.89 / 0.60 = 311.48 -> 311.99
+  const ink = decidePrice({ costCents: 1000, currentPriceCents: 1500, sku: 'T', settings: d, tags: ['Ink-Toner', 'supplier-novexco'] });
+  assert.equal(ink.action, 'keep');
+  assert.ok(ink.flags.includes('group-keep'));
+});
+
+test('tag groups: own margin/markup and minimum; per-product override still wins', () => {
+  const settings = S({ method: 'margin', percent: 40, minMarginPercent: 40, groups: [{ tag: 'ink-toner', rule: 'margin', percent: 25, minMarginPercent: 20 }, { tag: 'paper', rule: 'keep' }] });
+  const ink = decidePrice({ costCents: 1000, currentPriceCents: null, sku: 'T', settings, tags: ['ink-toner'] });
+  assert.equal(ink.priceCents, 1334); // 10 / 0.75
+  assert.ok(ink.flags.includes('rule-group:ink-toner'));
+  assert.equal(decidePrice({ costCents: 1000, currentPriceCents: 1200, sku: 'P', settings, tags: ['paper'] }).action, 'keep');
+  assert.equal(decidePrice({ costCents: 1000, currentPriceCents: null, sku: 'X', settings, tags: [] }).priceCents, 1667);
+  const withOverride = { ...settings, overrides: { T: { type: 'fixed', price: '19.99' } } };
+  assert.equal(decidePrice({ costCents: 1000, currentPriceCents: null, sku: 'T', settings: withOverride, tags: ['ink-toner'] }).priceCents, 1999);
+  const noPct = { ...settings, groups: [{ tag: 'ink-toner', rule: 'margin', percent: null }] };
+  assert.deepEqual(decidePrice({ costCents: 1000, currentPriceCents: null, sku: 'T', settings: noPct, tags: ['ink-toner'] }).flags.at(-1), 'no-pricing-rule');
+});
+
+test('settings form: tag groups', () => {
+  const base = { dryRun: 'yes', warehouses: '2913', buffer: '0', selectionTag: 't', locationName: 'l', minMarginPercent: '40', maxChangePercent: '25', pricingMode: 'cost-and-price', pricingMethod: 'margin', pricingPercent: '40', pricingRounding: 'end-99' };
+  const f = (o) => parseSettingsForm(new URLSearchParams({ ...base, ...o }), structuredClone(DEFAULT_SETTINGS), {});
+  const r = f({ groupTag0: 'ink-toner', groupRule0: 'margin', groupPercent0: '25', groupMin0: '20', groupTag1: '', groupRule1: 'margin', groupTag2: 'paper', groupRule2: 'keep' });
+  assert.deepEqual(r.settings.pricing.groups, [{ tag: 'ink-toner', rule: 'margin', percent: 25, minMarginPercent: 20 }, { tag: 'paper', rule: 'keep', percent: null, minMarginPercent: null }]);
+  assert.match(f({ groupTag0: 'ink-toner', groupRule0: 'margin', groupPercent0: '' }).error, /Enter a margin %/);
+  assert.match(f({ groupTag0: 'a', groupRule0: 'keep', groupTag1: 'A', groupRule1: 'keep' }).error, /twice/);
+  assert.deepEqual(f({}).settings.pricing.groups, []);
+});
+
 const V = (sku, price, cost) => ({ variantId: `v-${sku}`, productId: `p-${sku}`, sku, title: `Item ${sku}`, productStatus: 'ACTIVE', price, cost });
 const nx = (map, extra = {}) => async () => ({ products: new Map(Object.entries(map).map(([k, r]) => [k, [row({ material: k, ...r })]])), errors: new Map(), missing: [], warnings: [], ...extra });
 
@@ -190,7 +226,7 @@ async function svc(w, pricing) {
   const dir = await mkdtemp(join(tmpdir(), 'nxprice-'));
   const service = new ConnectorService({ dir, shopify: w.shopify, novexco: w.novexco });
   const s = await service.settings();
-  s.pricing = { ...s.pricing, ...pricing };
+  s.pricing = { ...s.pricing, method: 'markup', rounding: 'cents', minMarginPercent: 15, groups: [], ...pricing };
   await service.saveSettings(s);
   return service;
 }

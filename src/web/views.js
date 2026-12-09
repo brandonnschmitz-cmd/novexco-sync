@@ -5,7 +5,7 @@ import { WAREHOUSES } from '../stock/warehouses.js';
 import { ALLOWED_INTERVALS } from '../scheduler.js';
 import { COLUMNS, MAX_ROWS } from '../import/sheet.js';
 import { SUPPLIER_FIELDS } from '../import/plan.js';
-import { ROUNDING, FEE_REGIONS } from '../pricing/rules.js';
+import { ROUNDING, FEE_REGIONS, MAX_GROUPS } from '../pricing/rules.js';
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -50,6 +50,8 @@ const REASONS = {
   'manual-price-below-minimum-margin': 'Your manual price is below your minimum margin',
   'manual-price-unreadable': 'Your manual price could not be read',
   'manual-price': 'Your manual price',
+  'rule-group': 'Priced by the rule for tag',
+  'group-keep': 'Price left alone (rule for its tag)',
   'manual-keep': 'Price kept as is (your choice)',
   'current-price-below-minimum-margin': 'Your current Shopify price is below your minimum margin',
   'big-price-change': 'Big price change (more than your limit) — will not be applied automatically',
@@ -257,6 +259,18 @@ ${opt('cost-and-price', 'Cost per item and selling price', p.mode)}</select></la
 <small>Novexco charges some products an environmental fee that depends on the province they ship to. Alberta (AB) is where your orders ship.</small>
 <label class="check"><input type="checkbox" name="usePromoPrice" value="yes" ${p.usePromoPrice ? 'checked' : ''}> Use Novexco promo prices as my cost while a promotion runs</label>
 <small>Leave off to keep prices steady; promotions end and your prices would then go back up. A contract price, when Novexco sends one, is always used.</small>
+<h3>Different rules for some products</h3>
+<p><small>Products with one of these Shopify tags use the rule on that line instead of the main rule above.
+“Don’t change price” still updates Cost per item. Per-product fixed prices (Products page) beat everything here.
+Leave the minimum blank to use the main minimum. To remove a line, clear its tag.</small></p>
+<table><tr><th>Shopify tag</th><th>Rule</th><th>%</th><th>Minimum margin %</th></tr>
+${Array.from({ length: MAX_GROUPS }, (_, i) => {
+    const g = (p.groups || [])[i] || {};
+    return `<tr><td><input name="groupTag${i}" maxlength="60" value="${esc(g.tag || '')}" aria-label="Tag ${i + 1}"></td>
+<td><select name="groupRule${i}" aria-label="Rule ${i + 1}">${opt('keep', 'Don’t change price', g.rule || 'keep')}${opt('margin', 'Margin %', g.rule)}${opt('markup', 'Markup %', g.rule)}</select></td>
+<td><input type="number" name="groupPercent${i}" min="0" max="500" step="0.1" value="${esc(g.percent ?? '')}" aria-label="Percent ${i + 1}"></td>
+<td><input type="number" name="groupMin${i}" min="0" max="90" step="0.1" value="${esc(g.minMarginPercent ?? '')}" aria-label="Minimum ${i + 1}"></td></tr>`;
+  }).join('')}</table>
 <p><small>Per-product fixed prices: Products page.</small></p>
 </fieldset>`;
 }
