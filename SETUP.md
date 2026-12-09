@@ -57,8 +57,9 @@ pricing page when you sign up; prices weren't checked from the build session).
      Keep it in your password manager.
    - `SHOPIFY_SHOP`: your store's address before `.myshopify.com`.
    - `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`: from the Dev Dashboard app (step 2).
-   - `NOVEXCO_BASE_URL`: the **https** address Novexco confirms, ending before
-     `/inventory-request` (for the test system it ends in `/qa`).
+   - `NOVEXCO_BASE_URL`: `https://nvx-p-dpo-api.azure-api.net/qa` for the test (QA) system.
+     (Checked 2026-12-09: this address works over https.) Use the production address
+     instead once Novexco gives it.
    - `NOVEXCO_SUBSCRIPTION_KEY`, `NOVEXCO_CUSTOMER`, `NOVEXCO_PASSWORD`: the **new**
      credentials from Novexco.
    - `NOVEXCO_SOLDTO`, `NOVEXCO_BANNERNUMBER`: leave blank unless Novexco gives values.

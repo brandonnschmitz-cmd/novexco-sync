@@ -33,7 +33,7 @@ the real Novexco system or your real store yet.**
 - Shopify permissions: read_products, read_locations, read_inventory, write_inventory.
 
 ## Still to confirm with Novexco
-- https address and production address (docs show http and /qa/).
+- Production address (docs show the /qa/ test address). https confirmed working on 2026-12-09.
 - Whether a SOAPAction header is required.
 - Max TAKE / codes per request (50 used).
 - Meaning of empty QUANTITY and of PRODUCT_STATUS codes; WEIGHT unit.
