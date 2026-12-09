@@ -6,9 +6,9 @@ the real Novexco system or your real store yet.**
 
 | Part | File | Status |
 |---|---|---|
-| Novexco request builder | `src/novexco/request.js` | Tested (sample data) |
-| Novexco response reader | `src/novexco/response.js` | Tested (sample data) |
-| Novexco client (https only, 35/min, retries, pages, batches) | `src/novexco/client.js` | Tested (simulated network) |
+| Novexco request builder | `src/novexco/request.js` | **Tested against Novexco's live QA system** (2026-12-09) |
+| Novexco response reader | `src/novexco/response.js` | **Tested against live QA replies** |
+| Novexco client (https only, 35/min, retries, pages, batches, short/zero-padded codes) | `src/novexco/client.js` | **Tested against live QA** (one run, 4 codes) |
 | Stock rules (Calgary only, hold-on-doubt, buffer) | `src/stock/rules.js` | Tested; defaults await owner approval |
 | Shopify sign-in (Dev Dashboard app, client credentials, API 2026-10) | `src/shopify/graphql.js` | Tested (simulated Shopify) |
 | Shopify rate-limit handling and retries | `src/shopify/graphql.js` | Tested (simulated Shopify) |
@@ -37,9 +37,16 @@ the real Novexco system or your real store yet.**
   and only updates fields you've marked supplier-controlled (none by default).
 - Shopify permissions: read_products, write_products, read_locations, read_inventory, write_inventory.
 
+## Learned from the live QA system (2026-12-09)
+- Codes are SAP material numbers; `133` and `000000000000000133` are the same product. Both forms work as SKUs.
+- Quantities look like `24.000 `; negatives use a trailing minus (`8.000-`) and are set to 0 with a flag.
+- Status codes seen: `AC` (treated as active), `DF` (flagged; meaning unknown).
+- Leaving the product list empty returns the whole catalogue (74,553 items on QA); the connector never does this.
+- Undocumented extra field `MRP_CONTROLLER_NAME` is ignored.
+
 ## Still to confirm with Novexco
 - Production address (docs show the /qa/ test address). https confirmed working on 2026-12-09.
 - Whether a SOAPAction header is required.
 - Max TAKE / codes per request (50 used).
-- Meaning of empty QUANTITY and of PRODUCT_STATUS codes; WEIGHT unit.
+- Meaning of empty QUANTITY, of negative quantities, and of status codes (AC, DF, others); WEIGHT unit.
 - Banner code vs SAP material number as the product code.

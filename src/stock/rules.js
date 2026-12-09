@@ -9,6 +9,8 @@
 //                     confirms in writing; while off, empty = hold + flag (default false).
 //   syncDropShip:     sync products with DROP = "X"? Docs say their quantities may not
 //                     reflect real stock (default false = hold + flag).
+//   activeStatuses:   status codes that mean "active" and are not flagged. "AC" seen on Novexco's
+//                     QA system 2026-12-09 on normal products; meaning to be confirmed by Novexco.
 //   blockedStatuses:  PRODUCT_STATUS codes known to mean blocked/discontinued. Unknown codes
 //                     are always flagged. Status never changes stock or publishing on its own.
 
@@ -17,10 +19,12 @@ export const DEFAULT_STOCK_SETTINGS = Object.freeze({
   buffer: 0,
   emptyMeansZero: false,
   syncDropShip: false,
+  activeStatuses: ['AC'],
   blockedStatuses: [],
 });
 
 const INT = /^\d+(\.0+)?$/;
+const NEGATIVE = /^(\d+(\.\d+)?-|-\d+(\.\d+)?)$/;
 
 /**
  * @param {object} product  one entry from parseInventoryResponse().products
@@ -39,7 +43,8 @@ export function decideStock(product, settings = DEFAULT_STOCK_SETTINGS, response
   if (product.drop && !s.syncDropShip) return hold('drop-ship');
 
   for (const st of [product.status, product.statusPlant]) {
-    if (st) flags.push(s.blockedStatuses.includes(st) ? `status-blocked:${st}` : `status-unknown:${st}`);
+    if (!st || s.activeStatuses.includes(st)) continue;
+    flags.push(s.blockedStatuses.includes(st) ? `status-blocked:${st}` : `status-unknown:${st}`);
   }
 
   const wanted = [...new Set(s.warehouses)];
@@ -55,6 +60,13 @@ export function decideStock(product, settings = DEFAULT_STOCK_SETTINGS, response
     if (raw === '') {
       if (!s.emptyMeansZero) return hold(`quantity-empty:${code}`);
       detail.counted.push({ code, quantity: 0, note: 'empty treated as 0 (setting)' });
+      continue;
+    }
+    if (NEGATIVE.test(raw)) {
+      // SAP writes negatives with a trailing minus (e.g. "8.000-"): more is committed than on hand,
+      // so nothing is available to promise. This is an explicit number, not a missing value.
+      flags.push(`negative-at-novexco:${code}=${raw}`);
+      detail.counted.push({ code, quantity: 0, note: `Novexco reported ${raw}` });
       continue;
     }
     if (!INT.test(raw)) return hold(`quantity-not-a-whole-number:${code}=${raw}`);

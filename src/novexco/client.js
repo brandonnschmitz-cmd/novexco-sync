@@ -122,7 +122,17 @@ export class NovexcoClient {
    * which requested codes did not come back (those are held, never zeroed).
    */
   async inventory(codes, { warehouses } = {}) {
-    const unique = [...new Set(codes.map((c) => String(c).trim()).filter(Boolean))];
+    // Results are keyed by the code exactly as the caller gave it (the Shopify SKU).
+    // Novexco treats 133 and 000000000000000133 as the same SAP material and replies
+    // with the short form (seen on the QA system 2026-12-09), so matching uses normalizeCode().
+    const requested = [...new Set(codes.map((c) => String(c).trim()).filter(Boolean))];
+    const byNorm = new Map();
+    for (const c of requested) {
+      const n = normalizeCode(c);
+      if (!byNorm.has(n)) byNorm.set(n, []);
+      byNorm.get(n).push(c);
+    }
+    const unique = [...byNorm.keys()];
     const byCode = new Map();
     const warnings = [];
     const duplicates = new Set();
@@ -134,22 +144,39 @@ export class NovexcoClient {
         const page = await this.inventoryPage({ products: batch, warehouses, skip, take: this.pageSize });
         if (page.hasWarning) warnings.push({ batchStart: i, skip, message: page.message });
         for (const p of page.products) {
-          if (byCode.has(p.code)) duplicates.add(p.code);
-          byCode.set(p.code, { ...p, responseWarning: page.hasWarning });
+          const n = normalizeCode(p.code);
+          if (byCode.has(n)) duplicates.add(n);
+          byCode.set(n, { ...p, responseWarning: page.hasWarning });
         }
-        // TOTAL is documented but absent from Novexco's sample; without it, stop when a page is short.
-        const more = page.total !== null
-          ? page.total > skip + this.pageSize
-          : page.products.length === this.pageSize;
+        // Only ask for another page if this one was full, TOTAL (when present) says there is more,
+        // and more results are still possible for the codes we asked about. Never trust TOTAL alone.
+        const more = page.products.length === this.pageSize
+          && (page.total === null || page.total > skip + this.pageSize)
+          && skip + this.pageSize < batch.length;
         if (!more) break;
         skip += this.pageSize;
       }
     }
 
     for (const d of duplicates) byCode.delete(d); // ambiguous -> held and flagged
-    const missing = unique.filter((c) => !byCode.has(c) && !duplicates.has(c));
-    return { products: byCode, missing, duplicates: [...duplicates], warnings };
+    const products = new Map();
+    const missing = [];
+    const dupes = [];
+    for (const [n, originals] of byNorm) {
+      for (const c of originals) {
+        if (duplicates.has(n)) dupes.push(c);
+        else if (byCode.has(n)) products.set(c, byCode.get(n));
+        else missing.push(c);
+      }
+    }
+    return { products, missing, duplicates: dupes, warnings };
   }
+}
+
+/** "000000000000000133" and "133" are the same SAP material number. Non-numeric codes are kept as-is. */
+export function normalizeCode(code) {
+  const s = String(code).trim();
+  return /^\d+$/.test(s) ? (s.replace(/^0+/, '') || '0') : s.toUpperCase();
 }
 
 function backoff(attempt) {

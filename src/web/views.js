@@ -23,6 +23,7 @@ const REASONS = {
   'no-warehouses-configured': 'No warehouses are switched on in Settings',
   'status-unknown': 'Novexco product status code (meaning not yet confirmed)',
   'status-blocked': 'Novexco marks this product blocked/discontinued',
+  'negative-at-novexco': 'Novexco shows negative stock (more on order than on hand) — set to 0',
 };
 const PROBLEMS = {
   'no-sku': 'Tagged product has no SKU',
