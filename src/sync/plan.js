@@ -61,5 +61,8 @@ export function summarizePlan(plan) {
     unchanged: plan.unchanged.length,
     held: plan.held.length,
     problems: plan.problems.length,
+    priceChanges: plan.prices?.changes?.length || 0,
+    pricesHeld: plan.prices?.held?.length || 0,
+    ...(plan.prices?.error ? { priceError: plan.prices.error } : {}),
   };
 }

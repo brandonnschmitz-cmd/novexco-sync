@@ -22,10 +22,10 @@ query($q: String!, $after: String, $loc: ID!) {
   productVariants(first: 100, after: $after, query: $q) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      id sku title
+      id sku title price
       product { id title status }
       inventoryItem {
-        id tracked
+        id tracked unitCost { amount }
         inventoryLevel(locationId: $loc) { id quantities(names: ["available"]) { name quantity } }
       }
     }
@@ -54,6 +54,8 @@ export async function loadSelectedVariants(shopify, { tag, locationId }) {
         tracked: Boolean(v.inventoryItem?.tracked),
         stockedAtLocation: Boolean(level),
         currentAvailable: avail ? avail.quantity : null,
+        price: v.price ?? null,
+        cost: v.inventoryItem?.unitCost?.amount ?? null,
       });
     }
     if (!data.productVariants.pageInfo.hasNextPage) return out;

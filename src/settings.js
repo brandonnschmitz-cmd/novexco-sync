@@ -3,6 +3,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DEFAULT_STOCK_SETTINGS } from './stock/rules.js';
+import { DEFAULT_PRICING_SETTINGS } from './pricing/rules.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   dryRun: true,                        // nothing is written to Shopify while true
@@ -10,6 +11,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   selectionTag: 'supplier-novexco',    // only products with this tag are synced
   locationName: 'Novexco (supplier)',  // the Shopify location that holds Novexco stock
   stock: { ...DEFAULT_STOCK_SETTINGS },
+  pricing: { ...DEFAULT_PRICING_SETTINGS, overrides: {} }, // off until you choose; see pricing/rules.js
   excludedSkus: [],                    // tagged products you've switched off in the app
   schedule: { mode: 'off', everyHours: 4 }, // 'off' or 'interval'
   autoApply: { enabled: false, approvedBy: null, approvedAt: null },
@@ -26,6 +28,7 @@ export async function loadSettings(dir = dataDir()) {
     return {
       ...structuredClone(DEFAULT_SETTINGS), ...saved,
       stock: { ...DEFAULT_SETTINGS.stock, ...(saved.stock || {}) },
+      pricing: { ...structuredClone(DEFAULT_SETTINGS.pricing), ...(saved.pricing || {}) },
       schedule: { ...DEFAULT_SETTINGS.schedule, ...(saved.schedule || {}) },
       autoApply: { ...DEFAULT_SETTINGS.autoApply, ...(saved.autoApply || {}) },
     };

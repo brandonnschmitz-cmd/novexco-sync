@@ -11,6 +11,7 @@ import { startScheduler, nextRunAt, ALLOWED_INTERVALS } from '../scheduler.js';
 import { WAREHOUSES } from '../stock/warehouses.js';
 import { templateCsv } from '../import/sheet.js';
 import { SUPPLIER_FIELDS } from '../import/plan.js';
+import { ROUNDING, FEE_REGIONS, toCents } from '../pricing/rules.js';
 import { Auth } from './auth.js';
 import * as V from './views.js';
 
@@ -173,6 +174,25 @@ export function createApp({ service, auth, secureCookies = true, log = () => {} 
           return redirect(res, '/products');
         }
 
+        if (path === '/products/price') {
+          const sku = (f.get('sku') || '').trim().slice(0, 100);
+          const type = f.get('type');
+          const s = await service.settings();
+          const overrides = { ...(s.pricing.overrides || {}) };
+          if (!sku) { setFlash('bad', 'Missing SKU.'); return redirect(res, '/products'); }
+          if (type === 'fixed') {
+            const cents = toCents((f.get('price') || '').trim().replace(/^\$/, ''));
+            if (!cents) { setFlash('bad', `Enter a price above 0 for ${sku}, like 12.99.`); return redirect(res, '/products'); }
+            overrides[sku] = { type: 'fixed', price: (cents / 100).toFixed(2), belowMinimumOk: f.get('belowMinimumOk') === 'yes' };
+          } else if (type === 'keep') overrides[sku] = { type: 'keep' };
+          else delete overrides[sku];
+          s.pricing.overrides = overrides;
+          await service.saveSettings(s);
+          await service.audit.write({ type: 'settings', changed: [`${sku} price: ${overrides[sku] ? JSON.stringify(overrides[sku]) : 'use my rule'}`] });
+          setFlash('ok', `Saved price setting for ${sku}. Takes effect on the next preview.`);
+          return redirect(res, '/products');
+        }
+
         if (path === '/settings') {
           const old = await service.settings();
           const state = await service.state();
@@ -244,6 +264,30 @@ export function parseSettingsForm(f, old, state) {
 
   const allowed = SUPPLIER_FIELDS.map((x) => x.key);
   s.supplierFields = f.getAll('supplierFields').filter((k) => allowed.includes(k));
+
+  const pm = f.get('pricingMode');
+  if (pm !== null) { // form includes the pricing section
+    s.pricing.mode = ['off', 'cost', 'cost-and-price'].includes(pm) ? pm : 'off';
+    s.pricing.method = f.get('pricingMethod') === 'margin' ? 'margin' : 'markup';
+    const pctRaw = (f.get('pricingPercent') || '').trim();
+    if (pctRaw === '') s.pricing.percent = null;
+    else {
+      const pct = Number(pctRaw);
+      const max = s.pricing.method === 'margin' ? 90 : 500;
+      if (!(pct > 0 && pct <= max)) return { error: `Percent must be above 0 and at most ${max} for ${s.pricing.method}.` };
+      s.pricing.percent = pct;
+    }
+    s.pricing.rounding = ROUNDING.includes(f.get('pricingRounding')) ? f.get('pricingRounding') : 'cents';
+    const minM = Number(f.get('minMarginPercent'));
+    if (!(minM >= 0 && minM <= 90)) return { error: 'Minimum margin must be from 0 to 90%.' };
+    s.pricing.minMarginPercent = minM;
+    const maxC = Number(f.get('maxChangePercent'));
+    if (!(maxC >= 1 && maxC <= 500)) return { error: 'The price-change limit must be from 1 to 500%.' };
+    s.pricing.maxChangePercent = maxC;
+    const fr = f.get('feeRegion') || '';
+    s.pricing.feeRegion = FEE_REGIONS.includes(fr) ? fr : '';
+    s.pricing.usePromoPrice = on('usePromoPrice');
+  }
 
   const wantAuto = on('autoApply');
   const by = (f.get('autoApplyBy') || '').trim().slice(0, 60);

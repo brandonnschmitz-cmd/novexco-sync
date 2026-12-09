@@ -5,6 +5,7 @@ import { WAREHOUSES } from '../stock/warehouses.js';
 import { ALLOWED_INTERVALS } from '../scheduler.js';
 import { COLUMNS, MAX_ROWS } from '../import/sheet.js';
 import { SUPPLIER_FIELDS } from '../import/plan.js';
+import { ROUNDING, FEE_REGIONS } from '../pricing/rules.js';
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -24,6 +25,34 @@ const REASONS = {
   'status-unknown': 'Novexco product status code (meaning not yet confirmed)',
   'status-blocked': 'Novexco marks this product blocked/discontinued',
   'negative-at-novexco': 'Novexco shows negative stock (more on order than on hand) — set to 0',
+  // pricing
+  'novexco-price-error': 'Novexco could not price this product',
+  'not-priced-by-novexco': 'Novexco returned no price',
+  'quantity-tier-unreadable': 'Novexco sent an unreadable quantity tier',
+  'no-single-unit-price': 'Novexco sent no price for buying 1',
+  'price-returned-twice': 'Novexco sent two prices for buying 1',
+  'volume-tiers': 'Novexco has volume prices; the price for buying 1 is used',
+  'currency': 'Novexco price is in a different currency from your store',
+  'currency-missing': 'Novexco sent no currency',
+  'unit-missing': 'Novexco sent no unit for the price',
+  'priced-per': 'Novexco prices this per unit — check your product is sold by the same unit',
+  'net-price-unreadable': 'Novexco sent an unreadable price',
+  'net-price-zero': 'Novexco sent a price of 0',
+  'promo-price-unreadable': 'Novexco sent an unreadable promo price',
+  'contract-price-unreadable': 'Novexco sent an unreadable contract price',
+  'promo-not-used': 'Novexco has a promo price (not used: setting is off)',
+  'fee-returned-twice': 'Novexco sent the same fee twice for your province',
+  'fee-unreadable': 'Novexco sent an unreadable fee',
+  'fee-unit-differs': 'Fee is for a different unit than the price',
+  'fee-included': 'Includes Novexco’s eco-fee for your province',
+  'no-pricing-rule': 'No markup or margin set in Settings yet',
+  'below-minimum-margin': 'Your rule would give less than your minimum margin',
+  'manual-price-below-minimum-margin': 'Your manual price is below your minimum margin',
+  'manual-price-unreadable': 'Your manual price could not be read',
+  'manual-price': 'Your manual price',
+  'manual-keep': 'Price kept as is (your choice)',
+  'current-price-below-minimum-margin': 'Your current Shopify price is below your minimum margin',
+  'big-price-change': 'Big price change (more than your limit) — will not be applied automatically',
 };
 const PROBLEMS = {
   'no-sku': 'Tagged product has no SKU',
@@ -82,25 +111,46 @@ ${settings.paused ? form('/resume', csrf, '<button class="secondary">Resume sche
 ${lastPlan ? `<p>Latest preview: <a href="/preview/${esc(lastPlan.runId)}">${when(lastPlan.createdAt)}</a> — ${planCounts(lastPlan)}</p>` : '<p>No preview yet.</p>'}` });
 }
 
-const planCounts = (p) => `${p.changes.length} to change, ${p.unchanged.length} already correct, ${p.held.length} held, ${p.problems.length} to check`;
+const planCounts = (p) => `Stock: ${p.changes.length} to change, ${p.unchanged.length} already correct, ${p.held.length} held, ${p.problems.length} to check`
+  + (p.prices && p.prices.mode !== 'off' ? `. Prices: ${p.prices.error ? 'could not be checked' : `${p.prices.changes.length} to change, ${p.prices.unchanged.length} already correct, ${p.prices.held.length} held`}` : '');
+const money = (v) => (v === null || v === undefined ? '—' : `$${Number(v).toFixed(2)}`);
+const arrow = (ft) => (ft.from === ft.to ? money(ft.from) : `${money(ft.from)} → <strong>${money(ft.to)}</strong>`);
 
 export function previewPage({ plan, settings, csrf, flash }) {
   const rows = (list, f) => list.length ? list.map(f).join('') : '<tr><td colspan="4">None</td></tr>';
+  const pr = plan.prices || { mode: 'off', changes: [], unchanged: [], held: [] };
+  const ar = plan.applyResult;
+  const failedAll = ar ? [...ar.failed, ...(ar.prices?.failed || [])] : [];
   const applied = plan.appliedAt
-    ? `<p class="flash ok">Applied ${when(plan.appliedAt)} by ${esc(plan.approvedBy)}: ${plan.applyResult.applied.length} written, ${plan.applyResult.failed.length} failed.</p>` : '';
-  const canApply = !plan.appliedAt && plan.changes.length > 0;
+    ? `<p class="flash ok">Applied ${when(plan.appliedAt)} by ${esc(plan.approvedBy)}: ${ar.applied.length + (ar.prices?.applied.length || 0)} written, ${failedAll.length} failed.</p>` : '';
+  const total = plan.changes.length + pr.changes.length;
+  const canApply = !plan.appliedAt && total > 0;
+  const what = [plan.changes.length ? `${plan.changes.length} stock change${plan.changes.length > 1 ? 's' : ''}` : '', pr.changes.length ? `${pr.changes.length} price/cost change${pr.changes.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ');
+  const priceSection = pr.mode === 'off' ? '<p><small>Prices are not checked (Pricing is off in Settings).</small></p>' : `
+<h2>Price and cost changes (${pr.changes.length})</h2>
+${pr.error ? `<p class="flash bad">Novexco prices could not be checked this time, so no prices or costs will change: ${esc(pr.error)}</p>` : ''}
+${pr.mode === 'cost' ? '<p><small>Pricing is set to update “Cost per item” only. Selling prices stay as they are.</small></p>' : ''}
+<table><tr><th>SKU</th><th>Product</th><th>Cost per item</th><th>Selling price</th><th>Margin</th></tr>
+${pr.changes.length ? pr.changes.map((c) => `<tr><td>${esc(c.sku)}</td><td>${esc(c.variant.title)}<br><small>Novexco ${esc(c.basis)} price per ${esc(c.unit)}${c.flags.length ? '; ' + c.flags.map(explain).map(esc).join('; ') : ''}</small></td><td>${arrow(c.cost)}</td><td>${arrow(c.price)}</td><td>${c.marginPct === null ? '—' : c.marginPct + '%'}</td></tr>`).join('') : '<tr><td colspan="5">None</td></tr>'}</table>
+<h2>Prices held — not changed (${pr.held.length})</h2>
+<table><tr><th>SKU</th><th>Product</th><th>Why</th></tr>
+${pr.held.length ? pr.held.map((h) => `<tr><td>${esc(h.sku)}</td><td>${esc(h.variant?.title)}</td><td>${h.reasons.map(explain).map(esc).join('; ')}${h.detail?.proposed ? ` (would be ${money(h.detail.proposed)}, margin ${h.detail.marginPct}%)` : ''}${h.detail?.error ? `: ${esc(h.detail.error)}` : ''}</td></tr>`).join('') : '<tr><td colspan="3">None</td></tr>'}</table>
+<h2>Prices already correct (${pr.unchanged.length})</h2>
+<details><summary>Show</summary><table><tr><th>SKU</th><th>Product</th><th>Cost</th><th>Price</th><th>Margin</th></tr>
+${pr.unchanged.map((u) => `<tr><td>${esc(u.sku)}</td><td>${esc(u.variant.title)}</td><td>${money(u.cost.to)}</td><td>${money(u.price.to)}</td><td>${u.marginPct === null ? '—' : u.marginPct + '%'}</td></tr>`).join('')}</table></details>`;
   const approve = !canApply ? '' : settings.dryRun
     ? '<p class="flash warn">Dry run is on, so this preview cannot be applied. Turn dry run off in Settings when you are ready.</p>'
     : form(`/apply/${esc(plan.runId)}`, csrf, `<h2>Approve</h2>
 <label>Your name <input name="approvedBy" required maxlength="60"></label>
-<label class="check"><input type="checkbox" name="confirm" value="yes" required> I have checked these ${plan.changes.length} stock changes and want them written to Shopify.</label>
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> I have checked these ${what} and want them written to Shopify.</label>
 <button>Approve and write to Shopify</button>`, 'card');
   return layout({ title: `Preview ${when(plan.createdAt)}`, csrf, flash, body: `
 <p>${planCounts(plan)}. Started by: ${esc(plan.trigger)}.${plan.dryRun ? ' Made in dry-run mode.' : ''}</p>${applied}
-${plan.applyResult?.failed?.length ? `<h2>Failed</h2><table><tr><th>SKU</th><th>Error</th></tr>${plan.applyResult.failed.map((f) => `<tr><td>${esc(f.sku)}</td><td>${esc(f.error)}</td></tr>`).join('')}</table>` : ''}
+${failedAll.length ? `<h2>Failed</h2><table><tr><th>SKU</th><th>Error</th></tr>${failedAll.map((f) => `<tr><td>${esc(f.sku)}</td><td>${esc(f.error)}</td></tr>`).join('')}</table>` : ''}
 <h2>Stock changes (${plan.changes.length})</h2>
 <table><tr><th>SKU</th><th>Product</th><th>Shopify now</th><th>Would become</th></tr>
 ${rows(plan.changes, (c) => `<tr><td>${esc(c.sku)}</td><td>${esc(c.variant.title)}${c.flags.length ? `<br><small>${c.flags.map(explain).map(esc).join('; ')}</small>` : ''}</td><td>${c.from}</td><td><strong>${c.to}</strong></td></tr>`)}</table>
+${priceSection}
 ${approve}
 <h2>Held — not changed (${plan.held.length})</h2>
 <table><tr><th>SKU</th><th>Product</th><th colspan="2">Why</th></tr>
@@ -113,8 +163,22 @@ ${rows(plan.problems, (p) => `<tr><td>${esc(p.sku || p.variant?.title || '')}</t
 ${rows(plan.unchanged, (u) => `<tr><td>${esc(u.sku)}</td><td>${esc(u.variant.title)}</td><td colspan="2">${u.quantity}</td></tr>`)}</table></details>` });
 }
 
+function overrideForm(sku, settings, csrf) {
+  const o = settings.pricing.overrides?.[sku] || {};
+  const t = o.type || 'rule';
+  return form('/products/price', csrf, `<input type="hidden" name="sku" value="${esc(sku)}">
+<select name="type" aria-label="Price for ${esc(sku)}"><option value="rule" ${t === 'rule' ? 'selected' : ''}>Use my rule</option><option value="fixed" ${t === 'fixed' ? 'selected' : ''}>Fixed price</option><option value="keep" ${t === 'keep' ? 'selected' : ''}>Don’t change price</option></select>
+<input name="price" inputmode="decimal" size="7" placeholder="0.00" value="${esc(o.price || '')}" aria-label="Fixed price">
+<label class="check"><input type="checkbox" name="belowMinimumOk" value="yes" ${o.belowMinimumOk ? 'checked' : ''}> allow below minimum margin</label>
+<button class="secondary">Save</button>`, 'inline');
+}
+
 export function productsPage({ plan, settings, csrf, flash }) {
   const excluded = new Set(settings.excludedSkus);
+  const priceOf = new Map();
+  for (const c of plan?.prices?.changes || []) priceOf.set(c.sku, `Price ${arrow(c.price)}, cost ${arrow(c.cost)}`);
+  for (const u of plan?.prices?.unchanged || []) priceOf.set(u.sku, `Price ${money(u.price.to)}, cost ${money(u.cost.to)}${u.marginPct === null ? '' : `, margin ${u.marginPct}%`}`);
+  for (const h of plan?.prices?.held || []) priceOf.set(h.sku, 'Price held: ' + esc(h.reasons.map(explain).join('; ')));
   const items = [];
   if (plan) {
     for (const c of plan.changes) items.push({ sku: c.sku, title: c.variant.title, status: `Would change ${c.from} → ${c.to}` });
@@ -127,8 +191,8 @@ export function productsPage({ plan, settings, csrf, flash }) {
   return layout({ title: 'Products', csrf, flash, body: `
 <p>Products are chosen in Shopify: give a product the tag <code>${esc(settings.selectionTag)}</code> and set its SKU to the Novexco code.
 Here you can switch a tagged product off without removing its tag. This list comes from the latest preview${plan ? ` (${when(plan.createdAt)})` : ''}.</p>
-<table><tr><th>SKU</th><th>Product</th><th>Status</th><th>Sync</th></tr>
-${items.length ? items.map((i) => `<tr><td>${esc(i.sku)}</td><td>${esc(i.title)}</td><td>${esc(i.status)}</td><td>${i.sku ? form(excluded.has(i.sku) ? '/products/include' : '/products/exclude', csrf, `<input type="hidden" name="sku" value="${esc(i.sku)}"><button class="${excluded.has(i.sku) ? '' : 'secondary'}">${excluded.has(i.sku) ? 'Switch on' : 'Switch off'}</button>`, 'inline') : ''}</td></tr>`).join('') : '<tr><td colspan="4">No preview yet. Click “Check Novexco now” on the Overview page.</td></tr>'}
+<table><tr><th>SKU</th><th>Product</th><th>Status</th>${settings.pricing.mode === 'cost-and-price' ? '<th>Selling price</th>' : ''}<th>Sync</th></tr>
+${items.length ? items.map((i) => `<tr><td>${esc(i.sku)}</td><td>${esc(i.title)}</td><td>${esc(i.status)}${priceOf.has(i.sku) ? `<br><small>${priceOf.get(i.sku)}</small>` : ''}</td>${settings.pricing.mode === 'cost-and-price' ? `<td>${i.sku ? overrideForm(i.sku, settings, csrf) : ''}</td>` : ''}<td>${i.sku ? form(excluded.has(i.sku) ? '/products/include' : '/products/exclude', csrf, `<input type="hidden" name="sku" value="${esc(i.sku)}"><button class="${excluded.has(i.sku) ? '' : 'secondary'}">${excluded.has(i.sku) ? 'Switch on' : 'Switch off'}</button>`, 'inline') : ''}</td></tr>`).join('') : '<tr><td colspan="5">No preview yet. Click “Check Novexco now” on the Overview page.</td></tr>'}
 </table>` });
 }
 
@@ -155,8 +219,8 @@ export function settingsPage({ settings, state, csrf, flash }) {
 <small>Scheduled checks make a preview. They only write to Shopify if automatic updates (below) are on.</small>
 </fieldset>
 <fieldset><legend>Automatic updates</legend>
-<p>When on, scheduled checks write stock changes without waiting for you — except when a run looks unusual
-(more than 200 changes, or more than a quarter of products dropping to zero); those wait for your review.
+<p>When on, scheduled checks write stock (and, once you have approved one price update by hand, price/cost) changes without waiting for you — except when a run looks unusual
+(more than 200 changes, more than a quarter of products dropping to zero, or a price changing more than your limit); those wait for your review.
 Can only be turned on after dry run is off and at least one manual update has succeeded${state.manualApplySucceeded ? ' (done)' : ' (not yet)'}.</p>
 <label class="check"><input type="checkbox" name="autoApply" value="yes" ${s.autoApply.enabled ? 'checked' : ''}> Write scheduled changes automatically</label>
 <label>Your name (required to turn this on) <input name="autoApplyBy" maxlength="60" value="${esc(s.autoApply.approvedBy || '')}"></label>
@@ -166,15 +230,42 @@ Can only be turned on after dry run is off and at least one manual update has su
 <label>Location name <input name="locationName" value="${esc(s.locationName)}" maxlength="100" required></label>
 </fieldset>
 ${supplierFieldsFieldset(s)}
-<fieldset><legend>Pricing</legend><p><strong>Not available yet.</strong> Markup/margin rules, rounding, minimum margin and price overrides need Novexco’s cost data, which we don’t have. The connector never changes prices.</p></fieldset>
+${pricingFieldset(s.pricing)}
 <button>Save settings</button>`) });
+}
+
+function pricingFieldset(p) {
+  const opt = (v, label, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${label}</option>`;
+  const roundLabel = { cents: 'To the cent (e.g. 12.37)', 'end-99': 'Up to .99 (e.g. 12.99)', 'end-95': 'Up to .95 (e.g. 12.95)', whole: 'Up to a whole dollar (e.g. 13.00)' };
+  return `<fieldset><legend>Pricing</legend>
+<p>Novexco’s price to you is your <strong>cost</strong>. It goes into Shopify’s “Cost per item”, which customers never see.
+Your <strong>selling price</strong> is worked out from cost using your rule below. Every change still shows in the preview first.</p>
+<label>What the connector updates <select name="pricingMode">
+${opt('off', 'Nothing — leave prices and costs alone', p.mode)}
+${opt('cost', 'Cost per item only', p.mode)}
+${opt('cost-and-price', 'Cost per item and selling price', p.mode)}</select></label>
+<label>Rule <select name="pricingMethod">${opt('markup', 'Markup: % added on top of cost', p.method)}${opt('margin', 'Margin: % of the selling price that is profit', p.method)}</select></label>
+<label>Percent <input type="number" name="pricingPercent" min="1" max="500" step="0.1" value="${esc(p.percent ?? '')}" placeholder="not set"></label>
+<small>Example on a $10.00 cost: 40% markup → $14.00; 40% margin → $16.67. Prices are only changed once this is set.</small>
+<label>Rounding <select name="pricingRounding">${ROUNDING.map((r) => opt(r, roundLabel[r], p.rounding)).join('')}</select></label>
+<small>Always rounds up, so rounding never lowers your margin.</small>
+<label>Minimum margin % <input type="number" name="minMarginPercent" min="0" max="90" step="0.1" value="${esc(p.minMarginPercent)}"></label>
+<small>A price that would make less than this is held for you to look at, never written.</small>
+<label>Flag price changes bigger than % <input type="number" name="maxChangePercent" min="1" max="500" value="${esc(p.maxChangePercent)}"></label>
+<small>Bigger changes are marked in the preview and are never applied automatically.</small>
+<label>Add Novexco’s eco-fee for <select name="feeRegion">${opt('', 'No province (don’t add fees to cost)', p.feeRegion)}${FEE_REGIONS.map((r) => opt(r, r, p.feeRegion)).join('')}</select></label>
+<small>Novexco charges some products an environmental fee that depends on the province they ship to. Alberta (AB) is where your orders ship.</small>
+<label class="check"><input type="checkbox" name="usePromoPrice" value="yes" ${p.usePromoPrice ? 'checked' : ''}> Use Novexco promo prices as my cost while a promotion runs</label>
+<small>Leave off to keep prices steady; promotions end and your prices would then go back up. A contract price, when Novexco sends one, is always used.</small>
+<p><small>Per-product fixed prices: Products page.</small></p>
+</fieldset>`;
 }
 
 export function logPage({ entries, csrf, flash }) {
   const describe = (e) => {
     switch (e.type) {
       case 'stock-set': return `Stock for ${e.sku}: ${e.old} → ${e.new}`;
-      case 'preview': return `Preview (${e.trigger}): ${e.changes} to change, ${e.held} held, ${e.problems} to check`;
+      case 'preview': return `Preview (${e.trigger}): ${e.changes} stock to change, ${e.held} held, ${e.problems} to check${e.priceChanges ? `; ${e.priceChanges} price/cost to change` : ''}${e.priceError ? '; prices could not be checked' : ''}`;
       case 'apply-start': return `Writing ${e.changes} change(s), approved by ${e.approvedBy}`;
       case 'apply-end': return `Finished: ${e.applied} written, ${e.failed} failed`;
       case 'apply-rejected': return `Shopify rejected ${e.skus.join(', ')}: ${e.userErrors.map((u) => u.message).join('; ')}`;
@@ -189,11 +280,17 @@ export function logPage({ entries, csrf, flash }) {
       case 'import-rejected': return `Shopify rejected ${e.sku}: ${(e.userErrors || []).map((u) => u.message).join('; ')}`;
       case 'import-error': return `Import error for ${e.sku}: ${e.error}`;
       case 'import-end': return `Import finished: ${e.created} created, ${e.updated} updated, ${e.skipped} skipped, ${e.failed} failed`;
+      case 'price-set': return `Price for ${e.sku}: ${e.old.price} → ${e.new.price}; cost ${e.old.cost ?? 'none'} → ${e.new.cost}`;
+      case 'price-apply-start': return `Writing ${e.changes} price/cost change(s), approved by ${e.approvedBy}`;
+      case 'price-apply-end': return `Prices finished: ${e.applied} written, ${e.failed} failed`;
+      case 'price-apply-rejected': return `Shopify rejected prices for ${e.skus.join(', ')}: ${e.error}`;
+      case 'price-apply-error': return `Error writing prices: ${e.error}`;
+      case 'price-skipped-changed': return `Price for ${e.sku} not changed: it was changed in Shopify after the preview`;
       case 'login': return `Login ${e.ok ? 'succeeded' : 'failed'}`;
       default: return e.type;
     }
   };
-  return layout({ title: 'Change log', csrf, flash, body: `<p>Newest first. Every stock change shows the old and new value. The full log is kept on the server.</p>
+  return layout({ title: 'Change log', csrf, flash, body: `<p>Newest first. Every stock, price and cost change shows the old and new value. The full log is kept on the server.</p>
 <table><tr><th>When</th><th>What</th><th>Preview</th></tr>
 ${entries.length ? entries.map((e) => `<tr class="${/error|rejected/.test(e.type) ? 'bad' : ''}"><td>${when(e.at)}</td><td>${esc(describe(e))}</td><td>${e.runId ? `<a href="/${String(e.runId).startsWith('imp-') ? 'import' : 'preview'}/${esc(e.runId)}">view</a>` : ''}</td></tr>`).join('') : '<tr><td colspan="3">Nothing yet.</td></tr>'}</table>` });
 }

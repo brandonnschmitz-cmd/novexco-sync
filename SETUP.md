@@ -10,7 +10,8 @@ in the **Dev Dashboard**.
 2. Click **Apps → Create app**. Name it `Novexco Sync`.
 3. Create a **version** of the app and choose these access scopes, and nothing else:
    - `read_products`
-   - `write_products` (only so “Add products” can create drafts and update the fields you allow)
+   - `write_products` (so “Add products” can create drafts and update the fields you allow, and so
+     approved price/cost changes can be written)
    - `read_locations`
    - `read_inventory`
    - `write_inventory`
@@ -73,9 +74,21 @@ upload, check the preview, approve. New products are created as **drafts** with 
 location set. Products already in Shopify are left alone unless you tick fields under
 Settings → **Supplier-controlled fields**. When the e-content feed details arrive it will feed the same import.
 
-## 7. First test (do this together with Claude)
+## 7. Prices and costs
 
-1. Settings: leave **Dry run** ticked. Calgary only. Schedule off.
+Settings → **Pricing**. It starts as **Nothing**, so no price or cost is touched until you choose.
+- **Cost per item only**: Novexco's price to you goes into Shopify's “Cost per item” (customers never see it).
+- **Cost per item and selling price**: also sets your selling price from cost with your rule
+  (markup or margin %), rounding (e.g. up to .99) and a minimum margin. Prices are only changed once you set a percent.
+- Alberta's eco-fee is added to cost by default (Novexco charges it per province).
+- Products page: give any product a **fixed price**, or **don't change price**.
+- Every price and cost change appears in the preview as old → new and waits for your approval.
+  Automatic updates only include prices after you've approved one price update by hand, and never a change bigger
+  than your limit (25% by default).
+
+## 8. First test (do this together with Claude)
+
+1. Settings: leave **Dry run** ticked. Calgary only. Schedule off. Pricing: **Cost per item only** to start.
 2. Overview → **Check Novexco now**. Read the preview: changes, held items, things to check.
 3. Fix anything under "To check in Shopify".
 4. When the preview looks right: Settings → untick Dry run → Save. Open the preview again,

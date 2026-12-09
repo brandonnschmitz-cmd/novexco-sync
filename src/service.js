@@ -15,6 +15,8 @@ import { readSheet } from './import/sheet.js';
 import { buildImportPlan } from './import/plan.js';
 import { applyImportPlan } from './import/apply.js';
 import { findVariantsBySku } from './shopify/products.js';
+import { shopCurrency } from './shopify/prices.js';
+import { buildPricePlan, applyPricePlan } from './sync/prices.js';
 
 // Automatic applies stop for manual review when a run looks unusual.
 export const AUTO_APPLY_LIMITS = Object.freeze({ maxChanges: 200, maxShareToZero: 0.25 });
@@ -75,11 +77,24 @@ export class ConnectorService {
         plan.trigger = trigger;
         plan.excludedSkus = skippedByYou;
         plan.dryRun = settings.dryRun;
+        plan.prices = { mode: settings.pricing.mode, changes: [], unchanged: [], held: [], warnings: [] };
+        if (settings.pricing.mode !== 'off') {
+          try {
+            plan.prices = await buildPricePlan({
+              variants, settings: settings.pricing, shopCurrency: await shopCurrency(shopify),
+              fetchPrices: (codes) => this.novexco().prices(codes),
+            });
+          } catch (e) {
+            // Stock can still go ahead; prices are simply not changed this time.
+            plan.prices.error = e.message;
+            await this.#recordError('price preview', e, runId);
+          }
+        }
         await mkdir(join(this.dir, 'plans'), { recursive: true });
         await writeFile(join(this.dir, 'plans', `${runId}.json`), JSON.stringify(plan, null, 2));
         await this.#prunePlans();
         await this.audit.write({ type: 'preview', runId, trigger, ...summarizePlan(plan) });
-        await this.#setState({ lastPreviewAt: plan.createdAt, lastPreviewId: runId, lastError: null });
+        await this.#setState({ lastPreviewAt: plan.createdAt, lastPreviewId: runId, ...(plan.prices.error ? {} : { lastError: null }) });
         return plan;
       } catch (e) {
         await this.#recordError('preview', e, runId);
@@ -103,16 +118,18 @@ export class ConnectorService {
         const location = await findLocation(shopify, settings.locationName);
         if (plan.locationId !== location.id) throw new Error('This preview was made for a different location.');
         const r = await applyStockPlan({ shopify, plan, locationId: location.id, audit: this.audit, approvedBy, dryRun: settings.dryRun });
+        r.prices = await applyPricePlan({ shopify, plan: plan.prices, runId, audit: this.audit, approvedBy });
+        const failedCount = r.failed.length + r.prices.failed.length;
         plan.appliedAt = new Date().toISOString();
         plan.approvedBy = approvedBy;
         plan.applyResult = r;
         await writeFile(join(this.dir, 'plans', `${runId}.json`), JSON.stringify(plan, null, 2));
         const patch = { lastApplyAt: plan.appliedAt, lastApplyId: runId };
-        if (r.failed.length === 0) Object.assign(patch, { lastSuccessAt: plan.appliedAt, lastError: null });
-        else patch.lastError = { at: plan.appliedAt, during: 'apply', message: `${r.failed.length} item(s) failed; see the change log` };
+        if (failedCount === 0) Object.assign(patch, { lastSuccessAt: plan.appliedAt, lastError: null });
+        else patch.lastError = { at: plan.appliedAt, during: 'apply', message: `${failedCount} item(s) failed; see the change log` };
         await this.#setState(patch);
-        if (r.failed.length === 0 && approvedBy && !approvedBy.startsWith('schedule')) {
-          await this.#setState({ manualApplySucceeded: true });
+        if (failedCount === 0 && approvedBy && !approvedBy.startsWith('schedule')) {
+          await this.#setState({ manualApplySucceeded: true, ...(r.prices.applied.length ? { manualPriceApplySucceeded: true } : {}) });
         }
         return r;
       } catch (e) {
@@ -191,7 +208,7 @@ export class ConnectorService {
     const why = autoApplyBlockers(plan, settings, state);
     if (why.length) {
       await this.audit.write({ type: 'auto-apply-skipped', runId: plan.runId, reasons: why });
-      if (plan.changes.length === 0) {
+      if (plan.changes.length === 0 && !(plan.prices?.changes?.length)) {
         await this.#setState({ lastSuccessAt: plan.createdAt });
       }
       return { previewed: plan.runId, applied: false, reasons: why };
@@ -219,10 +236,13 @@ export function autoApplyBlockers(plan, settings, state) {
   if (!settings.autoApply?.enabled) why.push('automatic updates are off');
   else if (!settings.autoApply.approvedBy) why.push('automatic updates have no recorded approval');
   if (!state.manualApplySucceeded) why.push('no manual update has succeeded yet');
-  if (plan.changes.length > AUTO_APPLY_LIMITS.maxChanges) why.push(`more than ${AUTO_APPLY_LIMITS.maxChanges} changes`);
+  const priceChanges = plan.prices?.changes || [];
+  if (plan.changes.length + priceChanges.length > AUTO_APPLY_LIMITS.maxChanges) why.push(`more than ${AUTO_APPLY_LIMITS.maxChanges} changes`);
+  if (priceChanges.length && !state.manualPriceApplySucceeded) why.push('price changes need one approved manual update first');
+  if (priceChanges.some((c) => c.flags.includes('big-price-change'))) why.push('a price would change by more than your limit');
   const toZero = plan.changes.filter((c) => c.to === 0 && c.from > 0).length;
   const checked = plan.changes.length + plan.unchanged.length;
   if (checked > 0 && toZero / checked > AUTO_APPLY_LIMITS.maxShareToZero) why.push('an unusual number of products would drop to zero');
-  if (plan.changes.length === 0) why.push('nothing to change');
+  if (plan.changes.length === 0 && priceChanges.length === 0) why.push('nothing to change');
   return why;
 }

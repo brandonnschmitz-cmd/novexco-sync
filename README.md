@@ -1,7 +1,7 @@
 # novexco-sync
 
-Private connector that keeps Shopify in step with Novexco (stock first; cost and
-product import once Novexco provides those feeds). Dry-run by default: it shows
+Private connector that keeps Shopify in step with Novexco: stock, cost and selling
+price (from your own markup/margin rules), plus a spreadsheet product import. Dry-run by default: it shows
 proposed changes and writes nothing until approved.
 
 - What works and what doesn't yet: see [STATUS.md](STATUS.md).
