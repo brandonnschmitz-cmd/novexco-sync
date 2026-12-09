@@ -10,6 +10,7 @@ in the **Dev Dashboard**.
 2. Click **Apps → Create app**. Name it `Novexco Sync`.
 3. Create a **version** of the app and choose these access scopes, and nothing else:
    - `read_products`
+   - `write_products` (only so “Add products” can create drafts and update the fields you allow)
    - `read_locations`
    - `read_inventory`
    - `write_inventory`
@@ -65,7 +66,14 @@ pricing page when you sign up; prices weren't checked from the build session).
    - `NOVEXCO_SOLDTO`, `NOVEXCO_BANNERNUMBER`: leave blank unless Novexco gives values.
 4. Click **Apply**. When it says "Live", open the `…onrender.com` address and log in.
 
-## 6. First test (do this together with Claude)
+## 6. Adding products
+
+Management screen → **Add products**: download the template, fill one row per product, save as CSV,
+upload, check the preview, approve. New products are created as **drafts** with SKU, tracking, tag and
+location set. Products already in Shopify are left alone unless you tick fields under
+Settings → **Supplier-controlled fields**. When the e-content feed details arrive it will feed the same import.
+
+## 7. First test (do this together with Claude)
 
 1. Settings: leave **Dry run** ticked. Calgary only. Schedule off.
 2. Overview → **Check Novexco now**. Read the preview: changes, held items, things to check.

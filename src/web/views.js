@@ -3,6 +3,8 @@
 
 import { WAREHOUSES } from '../stock/warehouses.js';
 import { ALLOWED_INTERVALS } from '../scheduler.js';
+import { COLUMNS, MAX_ROWS } from '../import/sheet.js';
+import { SUPPLIER_FIELDS } from '../import/plan.js';
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -41,7 +43,7 @@ export function layout({ title, body, csrf, flash, nav = true }) {
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Novexco Sync</title>
 <link rel="stylesheet" href="/style.css"></head><body>
 ${nav ? `<header><strong>Novexco Sync</strong><nav>
-<a href="/">Overview</a><a href="/products">Products</a><a href="/settings">Settings</a><a href="/log">Change log</a>
+<a href="/">Overview</a><a href="/import">Add products</a><a href="/products">Products</a><a href="/settings">Settings</a><a href="/log">Change log</a>
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="${esc(csrf)}"><button class="link">Log out</button></form>
 </nav></header>` : ''}
 <main>${flash ? `<p class="flash ${esc(flash.kind)}">${esc(flash.text)}</p>` : ''}<h1>${esc(title)}</h1>${body}</main></body></html>`;
@@ -162,6 +164,7 @@ Can only be turned on after dry run is off and at least one manual update has su
 <label>Product tag <input name="selectionTag" value="${esc(s.selectionTag)}" maxlength="60" required></label>
 <label>Location name <input name="locationName" value="${esc(s.locationName)}" maxlength="100" required></label>
 </fieldset>
+${supplierFieldsFieldset(s)}
 <fieldset><legend>Pricing</legend><p><strong>Not available yet.</strong> Markup/margin rules, rounding, minimum margin and price overrides need Novexco’s cost data, which we don’t have. The connector never changes prices.</p></fieldset>
 <button>Save settings</button>`) });
 }
@@ -178,13 +181,20 @@ export function logPage({ entries, csrf, flash }) {
       case 'auto-apply-skipped': return `Not applied automatically: ${e.reasons.join('; ')}`;
       case 'settings': return `Settings changed: ${e.changed.join(', ')}`;
       case 'error': return `Error during ${e.during}: ${e.message}`;
+      case 'import-preview': return `Import preview (${e.fileName}): ${e.create} new, ${e.update} updates, ${e.errors} rows with errors`;
+      case 'import-start': return `Import approved by ${e.approvedBy}: ${e.create} new, ${e.update} updates`;
+      case 'product-created': return `Created draft ${e.sku} “${e.title}” at $${e.price}`;
+      case 'product-updated': return `Updated ${e.sku} ${e.field}`;
+      case 'import-rejected': return `Shopify rejected ${e.sku}: ${(e.userErrors || []).map((u) => u.message).join('; ')}`;
+      case 'import-error': return `Import error for ${e.sku}: ${e.error}`;
+      case 'import-end': return `Import finished: ${e.created} created, ${e.updated} updated, ${e.skipped} skipped, ${e.failed} failed`;
       case 'login': return `Login ${e.ok ? 'succeeded' : 'failed'}`;
       default: return e.type;
     }
   };
   return layout({ title: 'Change log', csrf, flash, body: `<p>Newest first. Every stock change shows the old and new value. The full log is kept on the server.</p>
 <table><tr><th>When</th><th>What</th><th>Preview</th></tr>
-${entries.length ? entries.map((e) => `<tr class="${/error|rejected/.test(e.type) ? 'bad' : ''}"><td>${when(e.at)}</td><td>${esc(describe(e))}</td><td>${e.runId ? `<a href="/preview/${esc(e.runId)}">view</a>` : ''}</td></tr>`).join('') : '<tr><td colspan="3">Nothing yet.</td></tr>'}</table>` });
+${entries.length ? entries.map((e) => `<tr class="${/error|rejected/.test(e.type) ? 'bad' : ''}"><td>${when(e.at)}</td><td>${esc(describe(e))}</td><td>${e.runId ? `<a href="/${String(e.runId).startsWith('imp-') ? 'import' : 'preview'}/${esc(e.runId)}">view</a>` : ''}</td></tr>`).join('') : '<tr><td colspan="3">Nothing yet.</td></tr>'}</table>` });
 }
 
 export const CSS = `
@@ -202,3 +212,69 @@ tr.bad td{background:#fff5f5}td:first-child{white-space:nowrap}.pill{display:inl
 fieldset{background:#fff;border:1px solid #d9e2ec;border-radius:8px;margin:0 0 1rem;padding:1rem}legend{font-weight:600;padding:0 .3rem}
 label{display:block;margin:.5rem 0}label.check{display:flex;gap:.5rem;align-items:flex-start}input,select{font:inherit;padding:.35rem;border:1px solid #9aa5b1;border-radius:4px}
 small{color:#52606d}form.inline{display:inline}pre{white-space:pre-wrap;font-size:.8rem}code{background:#e4e7eb;padding:0 .3rem;border-radius:3px}`;
+
+// ---------- product import ----------
+
+export function importPage({ csrf, flash, recent, settings }) {
+  return layout({ title: 'Add products', csrf, flash, body: `
+<p>Add Novexco products to Shopify from a spreadsheet. Every new product is created as a <strong>draft</strong>
+with the SKU, stock tracking, the <code>${esc(settings.selectionTag)}</code> tag and the “${esc(settings.locationName)}” location already set.
+Nothing is published, and nothing is deleted.</p>
+<ol>
+<li><a href="/import/template.csv">Download the template</a> and open it in Excel or Google Sheets.</li>
+<li>Fill in one row per product (delete the example row). Save as <strong>CSV</strong>.</li>
+<li>Upload it below. You'll see a preview first; nothing is written until you approve it.</li>
+</ol>
+<form method="post" action="/import" enctype="multipart/form-data" class="card">
+<input type="hidden" name="csrf" value="${esc(csrf)}">
+<label>Spreadsheet (CSV, up to ${MAX_ROWS} rows) <input type="file" name="file" accept=".csv,text/csv" required></label>
+<button>Upload and preview</button></form>
+<h2>Columns</h2>
+<table><tr><th>Column</th><th>Needed?</th><th>What to put</th></tr>
+${COLUMNS.map((c) => `<tr><td><code>${c.key}</code></td><td>${c.required ? 'Required' : 'Optional'}</td><td>${esc(c.help)}</td></tr>`).join('')}</table>
+<h2>Products already in Shopify</h2>
+<p>If a code is already in Shopify, the import only changes the fields you've marked as supplier-controlled in
+<a href="/settings">Settings</a> (now: ${settings.supplierFields.length ? esc(settings.supplierFields.join(', ')) : '<strong>none</strong> — existing products are left alone'}).
+It never changes prices of existing products.</p>
+${recent.length ? `<h2>Recent imports</h2><ul>${recent.map((r) => `<li><a href="/import/${esc(r.id)}">${when(r.createdAt)}</a> — ${esc(r.fileName)}${r.appliedAt ? ' (applied)' : ''}</li>`).join('')}</ul>` : ''}` });
+}
+
+const fmtVal = (v) => (v === null || v === undefined || v === '' ? '(empty)' : Array.isArray(v) ? `${v.length} image(s)` : typeof v === 'object' ? `${v.value} ${String(v.unit).toLowerCase()}` : String(v).replace(/<[^>]+>/g, ' ').slice(0, 120));
+
+export function importPreviewPage({ plan, settings, csrf, flash }) {
+  const r = plan.applyResult;
+  const n = plan.create.length + plan.update.length;
+  const approve = plan.appliedAt || n === 0 ? '' : settings.dryRun
+    ? '<p class="flash warn">Dry run is on, so this import cannot be applied. Turn dry run off in Settings when you are ready.</p>'
+    : form(`/import/${esc(plan.id)}/apply`, csrf, `<h2>Approve</h2>
+<label>Your name <input name="approvedBy" required maxlength="60"></label>
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> I have checked this preview. Create ${plan.create.length} draft product(s) and update ${plan.update.length}.</label>
+<button>Approve and write to Shopify</button>`, 'card');
+  return layout({ title: `Import preview: ${plan.fileName}`, csrf, flash, body: `
+<p>${plan.create.length} new draft product(s), ${plan.update.length} update(s), ${plan.skipped.length} skipped, ${plan.errors.length} row(s) with errors.</p>
+${plan.novexcoError ? `<p class="flash warn">Novexco could not be checked (${esc(plan.novexcoError)}). New products will start at 0 stock as drafts until the stock sync runs.</p>` : ''}
+${plan.unknownColumns?.length ? `<p class="flash warn">Ignored columns: ${esc(plan.unknownColumns.join(', '))}</p>` : ''}
+${r ? `<p class="flash ${r.failed.length ? 'warn' : 'ok'}">Applied ${when(plan.appliedAt)} by ${esc(plan.approvedBy)}: ${r.created.length} created, ${r.updated.length} updated, ${r.skipped.length} skipped, ${r.failed.length} failed.</p>
+${r.failed.length ? `<table><tr><th>Code</th><th>Failed because</th></tr>${r.failed.map((f) => `<tr class="bad"><td>${esc(f.code)}</td><td>${esc(f.error)}</td></tr>`).join('')}</table>` : ''}
+${r.skipped.length ? `<table><tr><th>Code</th><th>Skipped when applying</th></tr>${r.skipped.map((f) => `<tr><td>${esc(f.code)}</td><td>${esc(f.reason)}</td></tr>`).join('')}</table>` : ''}` : ''}
+${plan.errors.length ? `<h2>Rows to fix (${plan.errors.length})</h2><table><tr><th>Row</th><th>Code</th><th>Problem</th></tr>
+${plan.errors.map((e) => `<tr class="bad"><td>${e.line}</td><td>${esc(e.code)}</td><td>${e.errors.map(esc).join('<br>')}</td></tr>`).join('')}</table>` : ''}
+<h2>New draft products (${plan.create.length})</h2>
+<table><tr><th>Code (SKU)</th><th>Title</th><th>Price</th><th>Cost</th><th>Images</th><th>Starting stock</th><th>Notes</th></tr>
+${plan.create.length ? plan.create.map((c) => `<tr><td>${esc(c.code)}</td><td>${esc(c.data.title)}</td><td>$${esc(c.data.price)}</td><td>${c.data.cost ? '$' + esc(c.data.cost) : '—'}</td><td>${c.data.images.length}</td><td>${c.initialQuantity}<br><small>${esc(c.stockNote)}${c.stockFlags ? ' ' + c.stockFlags.map(explain).map(esc).join('; ') : ''}</small></td><td><small>${c.warnings.map(esc).join('<br>')}</small></td></tr>`).join('') : '<tr><td colspan="7">None</td></tr>'}</table>
+${approve}
+<h2>Updates to existing products (${plan.update.length})</h2>
+<table><tr><th>Code</th><th>Product</th><th>Field</th><th>Shopify now → from file</th></tr>
+${plan.update.length ? plan.update.flatMap((u) => u.diffs.map((d) => `<tr><td>${esc(u.code)}</td><td>${esc(u.title)}</td><td>${esc(d.field)}</td><td>${esc(fmtVal(d.old))} → <strong>${esc(fmtVal(d.new))}</strong></td></tr>`)).join('') : '<tr><td colspan="4">None</td></tr>'}</table>
+<h2>Skipped (${plan.skipped.length})</h2>
+<table><tr><th>Row</th><th>Code</th><th>Product</th><th>Why</th></tr>
+${plan.skipped.length ? plan.skipped.map((s) => `<tr><td>${s.line}</td><td>${esc(s.code)}</td><td>${esc(s.title)}</td><td>${esc(s.reason)}</td></tr>`).join('') : '<tr><td colspan="4">None</td></tr>'}</table>` });
+}
+
+export function supplierFieldsFieldset(settings) {
+  return `<fieldset><legend>Supplier-controlled fields (product import)</legend>
+<p>When an imported code is already in Shopify, only the ticked fields are updated from the file — and only if
+you haven't edited them since the preview. Leave all unticked to protect your own wording and photos. Prices of existing products are never changed.</p>
+${SUPPLIER_FIELDS.map((f) => `<label class="check"><input type="checkbox" name="supplierFields" value="${f.key}" ${settings.supplierFields.includes(f.key) ? 'checked' : ''}> ${esc(f.label)}</label>`).join('')}
+</fieldset>`;
+}

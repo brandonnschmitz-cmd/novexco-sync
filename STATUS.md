@@ -22,15 +22,20 @@ the real Novexco system or your real store yet.**
 | Login security: 16+ char password, lockout after 5 tries, CSRF, secure cookies, no browser JS | `src/web/auth.js` | Tested |
 | Schedule (every 1–24 h), pause, automatic updates with safeguards | `src/scheduler.js`, `src/service.js` | Tested (simulated systems) |
 | Hosting (Render blueprint, 1 GB disk) | `render.yaml` | **Untested**: written from Render's format, not yet deployed |
-| Cost sync, pricing rules, product import | — | **Blocked**: needs Novexco pricing/product data |
+| Product import from spreadsheet: template, checks, preview, create drafts, Novexco stock check | `src/import/`, `src/shopify/products.js` | Tested (simulated Shopify/Novexco, screenshots checked) |
+| Supplier-controlled fields for existing products (none by default; skips fields edited after preview) | `src/import/plan.js`, `src/import/apply.js` | Tested (simulated Shopify) |
+| E-content feed into the import | — | **Waiting** for delivery details from the provider |
+| Cost sync, pricing rules (markup, rounding, minimum margin, overrides) | — | **Blocked**: needs Novexco pricing data |
 
 ## Safety rules in the code
 - Dry run is on by default; apply also needs a named approver and a preview under 2 hours old.
 - A Novexco failure stops the run; nothing is zeroed.
 - Blank, missing, or odd quantities are held and flagged.
 - Shopify stock is only overwritten if it still equals what the preview saw (compare-and-swap).
-- Never deletes, unpublishes, or creates products. Never touches prices, titles, descriptions or images.
-- Shopify permissions: read_products, read_locations, read_inventory, write_inventory.
+- Never deletes or publishes products. Stock sync never touches prices, titles, descriptions or images.
+- The import only creates DRAFT products, never sets a price of 0, never changes prices of existing products,
+  and only updates fields you've marked supplier-controlled (none by default).
+- Shopify permissions: read_products, write_products, read_locations, read_inventory, write_inventory.
 
 ## Still to confirm with Novexco
 - Production address (docs show the /qa/ test address). https confirmed working on 2026-12-09.

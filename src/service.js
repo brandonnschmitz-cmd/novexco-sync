@@ -11,6 +11,10 @@ import { buildStockPlan, summarizePlan } from './sync/plan.js';
 import { applyStockPlan } from './sync/apply.js';
 import { AuditLog } from './audit.js';
 import { loadSettings, saveSettings, dataDir } from './settings.js';
+import { readSheet } from './import/sheet.js';
+import { buildImportPlan } from './import/plan.js';
+import { applyImportPlan } from './import/apply.js';
+import { findVariantsBySku } from './shopify/products.js';
 
 // Automatic applies stop for manual review when a run looks unusual.
 export const AUTO_APPLY_LIMITS = Object.freeze({ maxChanges: 200, maxShareToZero: 0.25 });
@@ -113,6 +117,66 @@ export class ConnectorService {
         return r;
       } catch (e) {
         await this.#recordError('apply', e, runId);
+        throw e;
+      }
+    });
+  }
+
+  /** Read an uploaded CSV and build an import preview. Writes nothing to Shopify. */
+  async importPreview({ fileName, text }) {
+    return this.#exclusive('import preview', async () => {
+      const settings = await this.settings();
+      const id = 'imp-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8);
+      const sheet = readSheet(text);
+      if (sheet.fileErrors.length) {
+        const err = new Error(sheet.fileErrors.join(' '));
+        err.fileErrors = sheet.fileErrors;
+        throw err;
+      }
+      try {
+        const shopify = this.shopify();
+        await findLocation(shopify, settings.locationName); // fail early if the location is missing
+        const codes = [...new Set(sheet.rows.filter((r) => r.code && !r.errors.length).map((r) => r.code))];
+        const existing = codes.length ? await findVariantsBySku(shopify, codes) : new Map();
+        const newCodes = codes.filter((c) => !(existing.get(c) || []).length);
+        let novexco = null, novexcoError = null;
+        if (newCodes.length) {
+          try { novexco = await this.novexco().inventory(newCodes, { warehouses: settings.stock.warehouses }); }
+          catch (e) { novexcoError = e.message; }
+        }
+        const plan = buildImportPlan({ id, fileName, rows: sheet.rows, existing, novexco, novexcoError, settings });
+        plan.unknownColumns = sheet.unknownColumns || [];
+        await mkdir(join(this.dir, 'imports'), { recursive: true });
+        await writeFile(join(this.dir, 'imports', `${id}.json`), JSON.stringify(plan, null, 2));
+        await this.audit.write({ type: 'import-preview', runId: id, fileName, create: plan.create.length, update: plan.update.length, skipped: plan.skipped.length, errors: plan.errors.length });
+        return plan;
+      } catch (e) {
+        await this.#recordError('import preview', e, id);
+        throw e;
+      }
+    });
+  }
+
+  async getImport(id) {
+    if (!/^imp-[\w-]+$/.test(id || '')) throw new Error('Bad import id');
+    return JSON.parse(await readFile(join(this.dir, 'imports', `${id}.json`), 'utf8'));
+  }
+
+  async importApply(id, { approvedBy }) {
+    return this.#exclusive('import', async () => {
+      const settings = await this.settings();
+      const plan = await this.getImport(id);
+      try {
+        const shopify = this.shopify();
+        const location = await findLocation(shopify, settings.locationName);
+        const r = await applyImportPlan({ shopify, plan, settings, locationId: location.id, audit: this.audit, approvedBy });
+        plan.appliedAt = new Date().toISOString();
+        plan.approvedBy = approvedBy;
+        plan.applyResult = r;
+        await writeFile(join(this.dir, 'imports', `${id}.json`), JSON.stringify(plan, null, 2));
+        return r;
+      } catch (e) {
+        await this.#recordError('import', e, id);
         throw e;
       }
     });

@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   excludedSkus: [],                    // tagged products you've switched off in the app
   schedule: { mode: 'off', everyHours: 4 }, // 'off' or 'interval'
   autoApply: { enabled: false, approvedBy: null, approvedAt: null },
+  supplierFields: [],                  // fields an import may overwrite on existing products (none by default)
 });
 
 export function dataDir(env = process.env) {
