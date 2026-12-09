@@ -10,6 +10,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   selectionTag: 'supplier-novexco',    // only products with this tag are synced
   locationName: 'Novexco (supplier)',  // the Shopify location that holds Novexco stock
   stock: { ...DEFAULT_STOCK_SETTINGS },
+  excludedSkus: [],                    // tagged products you've switched off in the app
+  schedule: { mode: 'off', everyHours: 4 }, // 'off' or 'interval'
+  autoApply: { enabled: false, approvedBy: null, approvedAt: null },
 });
 
 export function dataDir(env = process.env) {
@@ -19,9 +22,14 @@ export function dataDir(env = process.env) {
 export async function loadSettings(dir = dataDir()) {
   try {
     const saved = JSON.parse(await readFile(join(dir, 'settings.json'), 'utf8'));
-    return { ...DEFAULT_SETTINGS, ...saved, stock: { ...DEFAULT_SETTINGS.stock, ...(saved.stock || {}) } };
+    return {
+      ...structuredClone(DEFAULT_SETTINGS), ...saved,
+      stock: { ...DEFAULT_SETTINGS.stock, ...(saved.stock || {}) },
+      schedule: { ...DEFAULT_SETTINGS.schedule, ...(saved.schedule || {}) },
+      autoApply: { ...DEFAULT_SETTINGS.autoApply, ...(saved.autoApply || {}) },
+    };
   } catch (e) {
-    if (e.code === 'ENOENT') return structuredClone({ ...DEFAULT_SETTINGS, stock: { ...DEFAULT_SETTINGS.stock } });
+    if (e.code === 'ENOENT') return structuredClone(DEFAULT_SETTINGS);
     throw new Error(`settings.json could not be read: ${e.message}`);
   }
 }

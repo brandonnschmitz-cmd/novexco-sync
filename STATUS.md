@@ -1,6 +1,6 @@
 # Novexco → Shopify connector: status
 
-**Tested (sample data)**: passes automated tests against Novexco's published sample XML,
+**Tested (sample data / simulated)**: passes automated tests against Novexco's published sample XML,
 made-up data that follows the docs, and a simulated Shopify. **Nothing has run against
 the real Novexco system or your real store yet.**
 
@@ -17,8 +17,11 @@ the real Novexco system or your real store yet.**
 | Preview (dry run) | `src/sync/plan.js`, `src/cli.js` | Tested; CLI not run against real systems |
 | Apply approved preview (compare-and-swap, idempotency key, batches) | `src/sync/apply.js` | Tested (simulated Shopify) |
 | Change log (old/new values) | `src/audit.js` | Tested |
-| Settings (dry run ON by default, pause, tag, location) | `src/settings.js` | Works; no screen yet |
-| Management screen, schedules, hosting | — | **Not started** |
+| Settings (dry run ON by default, pause, tag, location) | `src/settings.js` | Tested |
+| Management screen: login, overview, preview + approve, products on/off, settings, change log | `src/web/` | Tested (simulated systems, screenshots checked) |
+| Login security: 16+ char password, lockout after 5 tries, CSRF, secure cookies, no browser JS | `src/web/auth.js` | Tested |
+| Schedule (every 1–24 h), pause, automatic updates with safeguards | `src/scheduler.js`, `src/service.js` | Tested (simulated systems) |
+| Hosting (Render blueprint, 1 GB disk) | `render.yaml` | **Untested**: written from Render's format, not yet deployed |
 | Cost sync, pricing rules, product import | — | **Blocked**: needs Novexco pricing/product data |
 
 ## Safety rules in the code

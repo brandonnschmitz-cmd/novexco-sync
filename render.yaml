@@ -1,0 +1,44 @@
+# Render "Blueprint": one small always-on web service with a 1 GB persistent disk.
+# Written from Render's Blueprint format; check it against render.com/docs/blueprint-spec
+# when setting up (render.com could not be reached from the build session).
+# Secret values are typed into Render's dashboard ("sync: false"), never into this file.
+services:
+  - type: web
+    name: novexco-sync
+    runtime: node
+    plan: starter            # always on (needed for the schedule); a disk needs a paid plan
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/web/server.js
+    healthCheckPath: /healthz
+    autoDeploy: false        # deploy only when you choose to
+    disk:
+      name: novexco-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NOVEXCO_SYNC_DATA_DIR
+        value: /var/data
+      - key: NOVEXCO_REQUESTS_PER_MINUTE
+        value: "35"
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SHOPIFY_SHOP
+        sync: false
+      - key: SHOPIFY_CLIENT_ID
+        sync: false
+      - key: SHOPIFY_CLIENT_SECRET
+        sync: false
+      - key: NOVEXCO_BASE_URL
+        sync: false
+      - key: NOVEXCO_SUBSCRIPTION_KEY
+        sync: false
+      - key: NOVEXCO_CUSTOMER
+        sync: false
+      - key: NOVEXCO_PASSWORD
+        sync: false
+      - key: NOVEXCO_SOLDTO
+        sync: false
+      - key: NOVEXCO_BANNERNUMBER
+        sync: false

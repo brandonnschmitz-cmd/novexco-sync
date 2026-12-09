@@ -42,14 +42,36 @@ For each Novexco product you want synced:
 
 Start with 5–10 products only.
 
-## 5. What happens next
+## 5. Put the connector online (Render, about 20 minutes)
 
-The connector needs somewhere to run (a small hosted server). That and the management
-screen are the next build step. Until then it can only be run by a developer from the
-command line:
+Render hosts the connector and its management screen. Expected cost: about US$7/month
+for an always-on "Starter" service plus a few cents for a 1 GB disk (check Render's
+pricing page when you sign up; prices weren't checked from the build session).
 
-```
-node src/cli.js check      # read-only: tests both connections
-node src/cli.js preview    # dry run: shows what would change
-node src/cli.js apply <runId> --approved-by "Your name"   # only after dry run is turned off
-```
+1. Sign up at render.com (log in with GitHub is easiest) and allow Render to see the
+   `novexco-sync` repository only.
+2. **New → Blueprint**, pick `novexco-sync`. Render reads `render.yaml` and proposes one
+   web service with a disk.
+3. Render asks for the secret values. Type each one into Render (never chat, email or GitHub):
+   - `ADMIN_PASSWORD`: a new passphrase of at least 16 characters, only for this screen.
+     Keep it in your password manager.
+   - `SHOPIFY_SHOP`: your store's address before `.myshopify.com`.
+   - `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`: from the Dev Dashboard app (step 2).
+   - `NOVEXCO_BASE_URL`: the **https** address Novexco confirms, ending before
+     `/inventory-request` (for the test system it ends in `/qa`).
+   - `NOVEXCO_SUBSCRIPTION_KEY`, `NOVEXCO_CUSTOMER`, `NOVEXCO_PASSWORD`: the **new**
+     credentials from Novexco.
+   - `NOVEXCO_SOLDTO`, `NOVEXCO_BANNERNUMBER`: leave blank unless Novexco gives values.
+4. Click **Apply**. When it says "Live", open the `…onrender.com` address and log in.
+
+## 6. First test (do this together with Claude)
+
+1. Settings: leave **Dry run** ticked. Calgary only. Schedule off.
+2. Overview → **Check Novexco now**. Read the preview: changes, held items, things to check.
+3. Fix anything under "To check in Shopify".
+4. When the preview looks right: Settings → untick Dry run → Save. Open the preview again,
+   build a fresh one, tick the box, type your name, **Approve and write to Shopify**.
+5. Check those products in Shopify and the Change log.
+6. Only after a few good runs: turn on the schedule, and later automatic updates.
+
+To stop everything at any time: Overview → **Pause all syncing**, or tick Dry run.

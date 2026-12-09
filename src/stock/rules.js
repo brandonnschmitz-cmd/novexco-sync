@@ -34,9 +34,9 @@ export function decideStock(product, settings = DEFAULT_STOCK_SETTINGS, response
   const hold = (reason) => ({ action: 'hold', quantity: null, flags: [...flags, reason], detail });
   const detail = { counted: [], ignored: [] };
 
-  if (responseInfo.hasWarning) return hold('response-warning: Novexco MESSAGE was not empty');
+  if (responseInfo.hasWarning) return hold('response-warning');
   if (!product || !product.code) return hold('missing-product-code');
-  if (product.drop && !s.syncDropShip) return hold('drop-ship: quantities may not reflect supplier stock');
+  if (product.drop && !s.syncDropShip) return hold('drop-ship');
 
   for (const st of [product.status, product.statusPlant]) {
     if (st) flags.push(s.blockedStatuses.includes(st) ? `status-blocked:${st}` : `status-unknown:${st}`);
