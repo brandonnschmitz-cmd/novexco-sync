@@ -62,7 +62,7 @@
 - Inventory paging: a TAKE of 400 returned 250 items, so 250 may be the maximum.
 
 ## Still to confirm with Novexco
-- Production address (docs show the /qa/ test address). https confirmed working on 2026-12-09.
+- Production address: Novexco (Eduardo Caballero, 2026-12-14) confirmed /qa/ is for testing only. They will send the production URL and production credentials once development is done. When they arrive, change NOVEXCO_BASE_URL and the three Novexco secrets in Render, then check the paths (/inventory-request, /GetPrice) are the same on production.
 - Whether a SOAPAction header is required.
 - Max TAKE / codes per request (50 used).
 - Meaning of empty QUANTITY, of negative quantities, and of status codes (AC, DF, others); WEIGHT unit.
